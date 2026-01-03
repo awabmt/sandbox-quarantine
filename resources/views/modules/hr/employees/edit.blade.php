@@ -1,0 +1,271 @@
+@extends('layouts.hr-module')
+
+@section('title', app()->getLocale() === 'ar' ? 'تعديل موظف' : 'Edit Employee')
+
+@section('content')
+<div class="container-fluid py-4">
+    <div class="mb-4">
+        <h2 style="color: #1e3a5f; font-weight: 800;">
+            <i class="bi bi-pencil-square me-2"></i>
+            {{ app()->getLocale() === 'ar' ? 'تعديل بيانات الموظف' : 'Edit Employee Information' }}
+        </h2>
+        <p class="text-muted">{{ app()->getLocale() === 'ar' ? 'تعديل بيانات الموظف' : 'Update employee information' }} - {{ $employee->full_name ?? ($employee->first_name . ' ' . $employee->last_name) }}</p>
+    </div>
+
+    <form action="{{ route('modules.hr.employees.update', $employee->id) }}" method="POST" enctype="multipart/form-data">
+        @csrf
+        @method('PUT')
+        
+        {{-- Basic Information --}}
+        <div class="card-merp-modern mb-4">
+            <h5 class="section-title-modern mb-4">
+                <i class="bi bi-person-badge me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'المعلومات الأساسية' : 'Basic Information' }}
+            </h5>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'الاسم الكامل' : 'Full Name' }}
+                    </label>
+                    <input type="text" name="name" class="form-control @error('name') is-invalid @enderror" 
+                           value="{{ old('name', $employee->full_name ?? ($employee->first_name . ' ' . $employee->last_name)) }}" required>
+                    @error('name')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'رقم الموظف' : 'Employee Number' }}
+                    </label>
+                    <input type="text" name="employee_number" class="form-control @error('employee_number') is-invalid @enderror" 
+                           value="{{ old('employee_number', $employee->employee_number) }}" required>
+                    @error('employee_number')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'البريد الإلكتروني' : 'Email' }}
+                    </label>
+                    <input type="email" name="email" class="form-control @error('email') is-invalid @enderror" 
+                           value="{{ old('email', $employee->email) }}" required>
+                    @error('email')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'رقم الهاتف' : 'Phone Number' }}
+                    </label>
+                    <input type="tel" name="phone" class="form-control @error('phone') is-invalid @enderror" 
+                           value="{{ old('phone', $employee->phone) }}" required>
+                    @error('phone')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'تاريخ الميلاد' : 'Date of Birth' }}
+                    </label>
+                    <input type="date" name="date_of_birth" class="form-control @error('date_of_birth') is-invalid @enderror" 
+                           value="{{ old('date_of_birth', $employee->date_of_birth) }}" required>
+                    @error('date_of_birth')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'الجنس' : 'Gender' }}
+                    </label>
+                    <select name="gender" class="form-select @error('gender') is-invalid @enderror" required>
+                        <option value="">{{ app()->getLocale() === 'ar' ? 'اختر' : 'Select' }}</option>
+                        <option value="male" {{ old('gender', $employee->gender) == 'male' ? 'selected' : '' }}>
+                            {{ app()->getLocale() === 'ar' ? 'ذكر' : 'Male' }}
+                        </option>
+                        <option value="female" {{ old('gender', $employee->gender) == 'female' ? 'selected' : '' }}>
+                            {{ app()->getLocale() === 'ar' ? 'أنثى' : 'Female' }}
+                        </option>
+                    </select>
+                    @error('gender')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'رقم الهوية/الإقامة' : 'National ID/Iqama' }}
+                    </label>
+                    <input type="text" name="national_id" class="form-control @error('national_id') is-invalid @enderror" 
+                           value="{{ old('national_id', $employee->national_id) }}">
+                    @error('national_id')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'الجنسية' : 'Nationality' }}
+                    </label>
+                    <input type="text" name="nationality" class="form-control @error('nationality') is-invalid @enderror" 
+                           value="{{ old('nationality', $employee->nationality) }}">
+                    @error('nationality')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'العنوان' : 'Address' }}
+                    </label>
+                    <textarea name="address" rows="2" class="form-control @error('address') is-invalid @enderror">{{ old('address', $employee->address) }}</textarea>
+                    @error('address')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+            </div>
+        </div>
+
+        {{-- Job Information --}}
+        <div class="card-merp-modern mb-4">
+            <h5 class="section-title-modern mb-4">
+                <i class="bi bi-briefcase me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'معلومات الوظيفة' : 'Job Information' }}
+            </h5>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'القسم' : 'Department' }}
+                    </label>
+                    <select name="department_id" class="form-select @error('department_id') is-invalid @enderror" required>
+                        <option value="">{{ app()->getLocale() === 'ar' ? 'اختر القسم' : 'Select Department' }}</option>
+                        @foreach($departments ?? [] as $dept)
+                        <option value="{{ $dept->id }}" {{ old('department_id', $employee->department_id) == $dept->id ? 'selected' : '' }}>
+                            {{ $dept->name }}
+                        </option>
+                        @endforeach
+                    </select>
+                    @error('department_id')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'المنصب' : 'Position' }}
+                    </label>
+                    <select name="position_id" class="form-select @error('position_id') is-invalid @enderror" required>
+                        <option value="">{{ app()->getLocale() === 'ar' ? 'اختر المنصب' : 'Select Position' }}</option>
+                        @foreach($positions ?? [] as $position)
+                        <option value="{{ $position->id }}" {{ old('position_id', $employee->position_id) == $position->id ? 'selected' : '' }}>
+                            {{ $position->name }}
+                        </option>
+                        @endforeach
+                    </select>
+                    @error('position_id')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'تاريخ التوظيف' : 'Hire Date' }}
+                    </label>
+                    <input type="date" name="hire_date" class="form-control @error('hire_date') is-invalid @enderror" 
+                           value="{{ old('hire_date', $employee->hire_date) }}" required>
+                    @error('hire_date')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'الراتب الأساسي' : 'Basic Salary' }}
+                    </label>
+                    <input type="number" step="0.01" name="basic_salary" class="form-control @error('basic_salary') is-invalid @enderror" 
+                           value="{{ old('basic_salary', $employee->basic_salary) }}" required>
+                    @error('basic_salary')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'بدل السكن' : 'Housing Allowance' }}
+                    </label>
+                    <input type="number" step="0.01" name="housing_allowance" class="form-control @error('housing_allowance') is-invalid @enderror" 
+                           value="{{ old('housing_allowance', $employee->housing_allowance ?? 0) }}">
+                    @error('housing_allowance')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'بدل المواصلات' : 'Transportation Allowance' }}
+                    </label>
+                    <input type="number" step="0.01" name="transportation_allowance" class="form-control @error('transportation_allowance') is-invalid @enderror" 
+                           value="{{ old('transportation_allowance', $employee->transportation_allowance ?? 0) }}">
+                    @error('transportation_allowance')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold required">
+                        {{ app()->getLocale() === 'ar' ? 'الحالة' : 'Status' }}
+                    </label>
+                    <select name="status" class="form-select @error('status') is-invalid @enderror" required>
+                        <option value="active" {{ old('status', $employee->status) == 'active' ? 'selected' : '' }}>
+                            {{ app()->getLocale() === 'ar' ? 'نشط' : 'Active' }}
+                        </option>
+                        <option value="inactive" {{ old('status', $employee->status) == 'inactive' ? 'selected' : '' }}>
+                            {{ app()->getLocale() === 'ar' ? 'غير نشط' : 'Inactive' }}
+                        </option>
+                    </select>
+                    @error('status')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+            </div>
+        </div>
+
+        {{-- Actions --}}
+        <div class="d-flex gap-3 justify-content-end">
+            <a href="{{ route('modules.hr.employees') }}" class="btn btn-secondary px-4">
+                <i class="bi bi-x-circle me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'إلغاء' : 'Cancel' }}
+            </a>
+            <button type="submit" class="btn btn-merp px-4">
+                <i class="bi bi-check-circle me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'حفظ التعديلات' : 'Update Employee' }}
+            </button>
+        </div>
+    </form>
+</div>
+
+<style>
+.required::after {
+    content: " *";
+    color: #ef4444;
+}
+
+.section-title-modern {
+    color: #1e3a5f;
+    font-weight: 800;
+    font-size: 1.25rem;
+    padding-bottom: 15px;
+    border-bottom: 2px solid #f0f0f0;
+}
+</style>
+@endsection
+
+
+
+

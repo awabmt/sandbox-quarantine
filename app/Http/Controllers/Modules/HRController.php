@@ -1,0 +1,2158 @@
+<?php
+
+namespace App\Http\Controllers\Modules;
+
+use App\Http\Controllers\Controller;
+use App\Models\HR\{Department, Position, Employee, Candidate, JobOffer, EmploymentContract, Attendance, Leave, Payroll, Mudad, Muqeem};
+use App\Models\User;
+use App\Services\HR\PayrollCalculatorService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+
+class HRController extends Controller
+{
+    protected PayrollCalculatorService $payrollService;
+
+    public function __construct(PayrollCalculatorService $payrollService)
+    {
+        $this->middleware(['auth', 'App\Http\Middleware\TenantMiddleware']);
+        $this->middleware('App\Http\Middleware\CheckSubscription:hr');
+        $this->payrollService = $payrollService;
+    }
+
+    /**
+     * Check if user is employee and restrict access to admin-only pages
+     */
+    protected function checkEmployeeAccess()
+    {
+        if ($this->isEmployee()) {
+            abort(403, app()->getLocale() === 'ar' ? 'ليس لديك صلاحية للوصول إلى هذه الصفحة' : 'You do not have permission to access this page');
+        }
+    }
+
+    /**
+     * HR Dashboard
+     */
+    public function index()
+    {
+        $tenant = app('tenant');
+        $user = auth()->user();
+
+        $stats = [
+            'total_employees' => Employee::where('tenant_id', $tenant->id)->active()->count(),
+            'total_departments' => Department::where('tenant_id', $tenant->id)->active()->count(),
+            'total_positions' => Position::where('tenant_id', $tenant->id)->active()->count(),
+            'active_contracts' => EmploymentContract::where('tenant_id', $tenant->id)->active()->count(),
+            'pending_leaves' => Leave::where('tenant_id', $tenant->id)->pending()->count(),
+        ];
+
+        // Get recent positions
+        $recent_positions = Position::where('tenant_id', $tenant->id)
+            ->with('department')
+            ->active()
+            ->latest()
+            ->take(5)
+            ->get();
+
+        // Get current user's employee record and today's attendance
+        $employee = Employee::where('tenant_id', $tenant->id)
+            ->where('user_id', auth()->id())
+            ->first();
+        
+        $todayAttendance = null;
+        $hasLeaveToday = false;
+        
+        if ($employee) {
+            $todayAttendance = Attendance::where('tenant_id', $tenant->id)
+                ->where('employee_id', $employee->id)
+                ->whereDate('date', today())
+                ->first();
+            
+            // Check if employee has approved leave today
+            $hasLeaveToday = Leave::where('tenant_id', $tenant->id)
+                ->where('employee_id', $employee->id)
+                ->where('status', 'approved')
+                ->whereDate('start_date', '<=', today())
+                ->whereDate('end_date', '>=', today())
+                ->exists();
+        }
+
+        // Expiring contracts
+        $expiringContracts = EmploymentContract::where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->whereBetween('end_date', [today(), today()->addDays(60)])
+            ->with('employee')
+            ->orderBy('end_date')
+            ->limit(5)
+            ->get();
+
+        // Pending requests
+        $pendingRequests = Leave::where('tenant_id', $tenant->id)
+            ->where('status', 'pending')
+            ->with('employee')
+            ->latest()
+            ->limit(5)
+            ->get();
+
+        // Recent attendance
+        $recentAttendance = Attendance::where('tenant_id', $tenant->id)
+            ->where('date', '>=', today()->subDays(30))
+            ->with('employee')
+            ->get();
+
+        return view('modules.hr.dashboard', compact('tenant', 'user', 'stats', 'recent_positions', 'expiringContracts', 'pendingRequests', 'recentAttendance', 'employee', 'todayAttendance', 'hasLeaveToday'));
+    }
+
+    /**
+     * Employees List
+     */
+    public function employees()
+    {
+        $this->checkEmployeeAccess(); // الموظفون لا يمكنهم رؤية قائمة الموظفين
+        try {
+            $tenant = app('tenant');
+            
+            if (!$tenant) {
+                abort(404, 'Tenant not found');
+            }
+            
+            $employees = Employee::where('tenant_id', $tenant->id)
+                ->with(['department', 'position'])
+                ->latest()
+                ->paginate(20);
+
+            return view('modules.hr.employees.index', compact('employees'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading employees: ' . $e->getMessage());
+            $employees = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1);
+            return view('modules.hr.employees.index', compact('employees'))
+                ->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في تحميل الموظفين' : 'Error loading employees');
+        }
+    }
+
+    /**
+     * Show Create Employee Form
+     */
+    public function employeesCreate()
+    {
+        $tenant = app('tenant');
+        $departments = Department::where('tenant_id', $tenant->id)->active()->get();
+        $positions = Position::where('tenant_id', $tenant->id)->get();
+
+        return view('modules.hr.employees.create', compact('departments', 'positions'));
+    }
+
+    /**
+     * Store New Employee
+     */
+    public function employeesStore(Request $request)
+    {
+        $tenant = app('tenant');
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => [
+                'required',
+                'email',
+                function ($attribute, $value, $fail) use ($tenant) {
+                    $exists = Employee::where('tenant_id', $tenant->id)
+                        ->where('email', $value)
+                        ->exists();
+                    if ($exists) {
+                        $fail(app()->getLocale() === 'ar' 
+                            ? 'البريد الإلكتروني مستخدم بالفعل' 
+                            : 'The email has already been taken.');
+                    }
+                },
+            ],
+            'phone' => 'required|string',
+            'date_of_birth' => 'required|date',
+            'gender' => 'required|in:male,female',
+            'national_id' => [
+                'nullable',
+                'string',
+                function ($attribute, $value, $fail) use ($tenant) {
+                    if (!empty($value)) {
+                        $exists = Employee::where('tenant_id', $tenant->id)
+                            ->where('national_id', $value)
+                            ->exists();
+                        if ($exists) {
+                            $fail(app()->getLocale() === 'ar' 
+                                ? 'رقم الهوية الوطنية مستخدم بالفعل' 
+                                : 'The national ID has already been taken.');
+                        }
+                    }
+                },
+            ],
+            'nationality' => 'nullable|string',
+            'address' => 'nullable|string',
+            'city' => 'nullable|string',
+            'department_id' => 'required|exists:hr_departments,id',
+            'position_id' => 'required|exists:hr_positions,id',
+            'hire_date' => 'required|date',
+            'basic_salary' => 'required|numeric|min:0',
+            'housing_allowance' => 'nullable|numeric|min:0',
+            'transportation_allowance' => 'nullable|numeric|min:0',
+            'status' => 'required|in:active,inactive',
+        ]);
+
+        // Split name into first_name and last_name
+        $nameParts = explode(' ', $validated['name'], 2);
+        $validated['first_name'] = $nameParts[0];
+        $validated['last_name'] = $nameParts[1] ?? '';
+        
+        // Auto-generate employee number
+        $lastEmployee = Employee::where('tenant_id', $tenant->id)
+            ->orderBy('employee_number', 'desc')
+            ->first();
+        
+        if ($lastEmployee && preg_match('/EMP(\d+)/', $lastEmployee->employee_number, $matches)) {
+            $nextNumber = intval($matches[1]) + 1;
+        } else {
+            $nextNumber = 1;
+        }
+        $validated['employee_number'] = 'EMP' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
+        
+        // Map status to employment_status
+        $validated['employment_status'] = $validated['status'] === 'active' ? 'active' : 'probation';
+        $validated['is_active'] = $validated['status'] === 'active';
+        $validated['employment_type'] = 'permanent';
+        
+        // Map date fields
+        $validated['birth_date'] = $validated['date_of_birth'];
+        unset($validated['date_of_birth'], $validated['name'], $validated['status']);
+        
+        // Remove national_id if it's empty/null
+        if (empty($validated['national_id'])) {
+            unset($validated['national_id']);
+        }
+        
+        // Set default nationality if empty/null
+        if (empty($validated['nationality'])) {
+            $validated['nationality'] = 'SA';
+        }
+        
+        // Remove address if it's empty/null
+        if (empty($validated['address'])) {
+            unset($validated['address']);
+        }
+        
+        // Set default city if empty/null
+        if (empty($validated['city'])) {
+            $validated['city'] = 'Riyadh';
+        }
+        
+        $validated['tenant_id'] = $tenant->id;
+
+        Employee::create($validated);
+
+        return redirect()->route('modules.hr.employees')
+            ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة الموظف بنجاح' : 'Employee added successfully');
+    }
+
+    /**
+     * Show Edit Employee Form
+     */
+    public function employeesEdit($id)
+    {
+        $tenant = app('tenant');
+        $employee = Employee::where('tenant_id', $tenant->id)->findOrFail($id);
+        $departments = Department::where('tenant_id', $tenant->id)->active()->get();
+        $positions = Position::where('tenant_id', $tenant->id)->get();
+
+        return view('modules.hr.employees.edit', compact('employee', 'departments', 'positions'));
+    }
+
+    /**
+     * Update Employee
+     */
+    public function employeesUpdate(Request $request, $id)
+    {
+        $tenant = app('tenant');
+        $employee = Employee::where('tenant_id', $tenant->id)->findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'employee_number' => 'required|string|unique:hr_employees,employee_number,' . $id,
+            'email' => 'required|email|unique:hr_employees,email,' . $id,
+            'phone' => 'required|string',
+            'date_of_birth' => 'required|date',
+            'gender' => 'required|in:male,female',
+            'national_id' => 'nullable|string',
+            'nationality' => 'nullable|string',
+            'address' => 'nullable|string',
+            'department_id' => 'required|exists:hr_departments,id',
+            'position_id' => 'required|exists:hr_positions,id',
+            'hire_date' => 'required|date',
+            'basic_salary' => 'required|numeric|min:0',
+            'housing_allowance' => 'nullable|numeric|min:0',
+            'transportation_allowance' => 'nullable|numeric|min:0',
+            'status' => 'required|in:active,inactive',
+        ]);
+
+        // Split name into first_name and last_name
+        $nameParts = explode(' ', $validated['name'], 2);
+        $validated['first_name'] = $nameParts[0];
+        $validated['last_name'] = $nameParts[1] ?? '';
+        
+        // Map status to employment_status
+        $validated['employment_status'] = $validated['status'] === 'active' ? 'active' : 'probation';
+        $validated['is_active'] = $validated['status'] === 'active';
+        
+        // Map date fields
+        $validated['birth_date'] = $validated['date_of_birth'];
+        unset($validated['date_of_birth'], $validated['name'], $validated['status']);
+
+        $employee->update($validated);
+
+        return redirect()->route('modules.hr.employees')
+            ->with('success', app()->getLocale() === 'ar' ? 'تم تحديث الموظف بنجاح' : 'Employee updated successfully');
+    }
+
+    /**
+     * Departments List
+     */
+    public function departments()
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $departments = Department::where('tenant_id', $tenant->id)
+            ->withCount('employees')
+            ->latest()
+            ->paginate(20);
+
+        return view('modules.hr.departments.index', compact('departments'));
+    }
+
+    /**
+     * Show Create Department Form
+     */
+    public function departmentsCreate()
+    {
+        $tenant = app('tenant');
+        $departments = Department::where('tenant_id', $tenant->id)->active()->get();
+        $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+
+        return view('modules.hr.departments.create', compact('departments', 'employees'));
+    }
+
+    /**
+     * Store New Department
+     */
+    public function departmentsStore(Request $request)
+    {
+        $tenant = app('tenant');
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'code' => [
+                'nullable',
+                'string',
+                function ($attribute, $value, $fail) use ($tenant) {
+                    if ($value && Department::where('tenant_id', $tenant->id)->where('code', $value)->exists()) {
+                        $fail(app()->getLocale() === 'ar' ? 'الكود مستخدم بالفعل' : 'Code already exists');
+                    }
+                },
+            ],
+            'parent_id' => 'nullable|exists:hr_departments,id',
+            'manager_id' => 'nullable|exists:hr_employees,id',
+            'email' => 'nullable|email',
+            'phone' => 'nullable|string',
+            'description' => 'nullable|string',
+            'status' => 'required|in:active,inactive',
+        ]);
+
+        // Auto-generate code if not provided
+        if (empty($validated['code'])) {
+            $codePrefix = strtoupper(substr($validated['name'], 0, 3));
+            $lastDept = Department::where('tenant_id', $tenant->id)
+                ->where('code', 'like', $codePrefix . '%')
+                ->orderBy('code', 'desc')
+                ->first();
+            
+            if ($lastDept && preg_match('/' . $codePrefix . '(\d+)/', $lastDept->code, $matches)) {
+                $nextNumber = intval($matches[1]) + 1;
+            } else {
+                $nextNumber = 1;
+            }
+            $validated['code'] = $codePrefix . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
+        }
+
+        $validated['is_active'] = $validated['status'] === 'active';
+        unset($validated['status'], $validated['email'], $validated['phone']);
+        $validated['tenant_id'] = $tenant->id;
+
+        Department::create($validated);
+
+        return redirect()->route('modules.hr.departments')
+            ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة القسم بنجاح' : 'Department added successfully');
+    }
+
+    /**
+     * Positions List
+     */
+    public function positions()
+    {
+        $this->checkEmployeeAccess();
+        try {
+            $tenant = app('tenant');
+            
+            if (!$tenant) {
+                abort(404, 'Tenant not found');
+            }
+            
+            $positions = Position::where('tenant_id', $tenant->id)
+                ->with(['department' => function($query) {
+                    $query->withTrashed(); // Include soft deleted departments
+                }])
+                ->latest()
+                ->paginate(20);
+
+            return view('modules.hr.positions.index', compact('positions'));
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Log::error('Database error loading positions: ' . $e->getMessage());
+            $positions = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1);
+            return view('modules.hr.positions.index', compact('positions'))->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في قاعدة البيانات' : 'Database error');
+        } catch (\Exception $e) {
+            \Log::error('Error loading positions: ' . $e->getMessage());
+            $positions = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1);
+            return view('modules.hr.positions.index', compact('positions'))->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في تحميل المناصب' : 'Error loading positions');
+        }
+    }
+
+    /**
+     * Show Create Position Form
+     */
+    public function positionsCreate()
+    {
+        $tenant = app('tenant');
+        $departments = Department::where('tenant_id', $tenant->id)->active()->get();
+
+        return view('modules.hr.positions.create', compact('departments'));
+    }
+
+    /**
+     * Store New Position
+     */
+    public function positionsStore(Request $request)
+    {
+        $tenant = app('tenant');
+
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'code' => [
+                'nullable',
+                'string',
+                function ($attribute, $value, $fail) use ($tenant) {
+                    if ($value && Position::where('tenant_id', $tenant->id)->where('code', $value)->exists()) {
+                        $fail(app()->getLocale() === 'ar' ? 'الكود مستخدم بالفعل' : 'Code already exists');
+                    }
+                },
+            ],
+            'department_id' => 'nullable|exists:hr_departments,id',
+            'description' => 'nullable|string',
+            'min_salary' => 'nullable|numeric|min:0',
+            'max_salary' => [
+                'nullable',
+                'numeric',
+                'min:0',
+                function ($attribute, $value, $fail) use ($request) {
+                    if ($value && $request->min_salary && $value < $request->min_salary) {
+                        $fail(app()->getLocale() === 'ar' ? 'الحد الأقصى للراتب يجب أن يكون أكبر من أو يساوي الحد الأدنى' : 'Maximum salary must be greater than or equal to minimum salary');
+                    }
+                },
+            ],
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        // Auto-generate code if not provided
+        if (empty($validated['code'])) {
+            $codePrefix = strtoupper(substr($validated['title'], 0, 3));
+            $lastPosition = Position::where('tenant_id', $tenant->id)
+                ->where('code', 'like', $codePrefix . '%')
+                ->orderBy('code', 'desc')
+                ->first();
+            
+            if ($lastPosition && preg_match('/' . $codePrefix . '(\d+)/', $lastPosition->code, $matches)) {
+                $nextNumber = intval($matches[1]) + 1;
+            } else {
+                $nextNumber = 1;
+            }
+            $validated['code'] = $codePrefix . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
+        }
+
+        // Ensure code is unique for this tenant
+        $codeExists = Position::where('tenant_id', $tenant->id)
+            ->where('code', $validated['code'])
+            ->exists();
+        
+        if ($codeExists) {
+            // If code exists, append a number
+            $baseCode = $validated['code'];
+            $counter = 1;
+            while (Position::where('tenant_id', $tenant->id)->where('code', $validated['code'])->exists()) {
+                $validated['code'] = $baseCode . '-' . $counter;
+                $counter++;
+            }
+        }
+
+        $validated['tenant_id'] = $tenant->id;
+        $validated['is_active'] = $request->has('is_active') && $request->is_active ? true : false;
+        
+        // Set department_id to null if empty
+        if (empty($validated['department_id'])) {
+            $validated['department_id'] = null;
+        }
+
+        // Remove any fields not in fillable
+        $fillable = ['tenant_id', 'title', 'code', 'department_id', 'description', 'min_salary', 'max_salary', 'is_active'];
+        $validated = array_intersect_key($validated, array_flip($fillable));
+
+        Position::create($validated);
+
+        return redirect()->route('modules.hr.positions')
+            ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة المنصب بنجاح' : 'Position added successfully');
+    }
+
+    /**
+     * Attendance
+     */
+    public function attendance(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            
+            if (!$tenant) {
+                abort(404, 'Tenant not found');
+            }
+            
+            $employee = $this->getCurrentEmployee();
+            
+            // إذا كان المستخدم موظفاً، يعرض سجلاته فقط
+            if ($employee) {
+                $date = $request->input('date', today()->format('Y-m-d'));
+                $selectedDate = \Carbon\Carbon::parse($date);
+                
+                $attendances = Attendance::where('tenant_id', $tenant->id)
+                    ->where('employee_id', $employee->id)
+                    ->whereDate('date', $selectedDate)
+                    ->with(['employee.department', 'employee.position'])
+                    ->latest('check_in')
+                    ->get();
+                
+                // للحصول على جميع سجلات الحضور للموظف
+                $allAttendances = Attendance::where('tenant_id', $tenant->id)
+                    ->where('employee_id', $employee->id)
+                    ->with(['employee.department', 'employee.position'])
+                    ->latest('date')
+                    ->paginate(30);
+                
+                return view('modules.hr.attendance.employee', compact('attendances', 'selectedDate', 'employee', 'allAttendances'));
+            }
+            
+            // المدير يرى جميع الحضور
+            $date = $request->input('date', today()->format('Y-m-d'));
+            $selectedDate = \Carbon\Carbon::parse($date);
+            
+            $attendances = Attendance::where('tenant_id', $tenant->id)
+                ->whereDate('date', $selectedDate)
+                ->with(['employee.department', 'employee.position'])
+                ->latest('check_in')
+                ->get();
+
+            return view('modules.hr.attendance.index', compact('attendances', 'selectedDate'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading attendance: ' . $e->getMessage());
+            $attendances = collect([]);
+            return view('modules.hr.attendance.index', compact('attendances'))
+                ->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في تحميل الحضور' : 'Error loading attendance');
+        }
+    }
+
+    /**
+     * Leaves
+     */
+    public function leaves()
+    {
+        $tenant = app('tenant');
+        
+        $leaves = Leave::where('tenant_id', $tenant->id)
+            ->with('employee')
+            ->latest()
+            ->paginate(20);
+
+        return view('modules.hr.leaves.index', compact('leaves'));
+    }
+
+    /**
+     * Payroll
+     */
+    public function payroll()
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $year = request()->get('year', now()->year);
+        $month = request()->get('month', now()->month);
+        
+        $payrolls = Payroll::where('tenant_id', $tenant->id)
+            ->where('year', $year)
+            ->where('month', $month)
+            ->with('employee')
+            ->get();
+
+        return view('modules.hr.payroll.index', compact('payrolls', 'year', 'month'));
+    }
+
+    /**
+     * Approve Payroll
+     */
+    public function payrollApprove($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $payroll = Payroll::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            if ($payroll->status !== 'calculated') {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'لا يمكن الموافقة على هذا الراتب. يجب أن يكون في حالة "محسوب"' 
+                    : 'Cannot approve this payroll. It must be in "calculated" status.');
+            }
+
+            $payroll->approve(auth()->user());
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم الموافقة على الراتب بنجاح' : 'Payroll approved successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error approving payroll: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء الموافقة على الراتب. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while approving the payroll. Please try again.');
+        }
+    }
+
+    /**
+     * Pay Payroll
+     */
+    public function payrollPay(Request $request, $id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $payroll = Payroll::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            if ($payroll->status !== 'approved') {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'لا يمكن دفع هذا الراتب. يجب أن يكون في حالة "معتمد"' 
+                    : 'Cannot pay this payroll. It must be in "approved" status.');
+            }
+
+            $validated = $request->validate([
+                'payment_method' => 'required|string|in:bank_transfer,cash,check,other',
+                'payment_reference' => 'nullable|string|max:255',
+                'notes' => 'nullable|string',
+            ]);
+
+            $payroll->pay(
+                auth()->user(),
+                $validated['payment_method'],
+                $validated['payment_reference'] ?? null
+            );
+
+            if (!empty($validated['notes'])) {
+                $payroll->update(['notes' => $validated['notes']]);
+            }
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم تسجيل الدفع بنجاح' : 'Payment recorded successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error paying payroll: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تسجيل الدفع. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while recording the payment. Please try again.');
+        }
+    }
+
+    /**
+     * Calculate Payroll
+     */
+    public function calculatePayroll(Request $request)
+    {
+        $tenant = app('tenant');
+        $year = $request->input('year', now()->year);
+        $month = $request->input('month', now()->month);
+
+        try {
+            $results = $this->payrollService->calculateForMonth($tenant->id, $year, $month);
+            
+            $success = collect($results)->where('success', true)->count();
+            $failed = collect($results)->where('success', false)->count();
+
+            return redirect()->route('modules.hr.payroll')
+                ->with('success', "تم حساب {$success} رواتب بنجاح. فشل: {$failed}");
+        } catch (\Exception $e) {
+            return back()->with('error', 'حدث خطأ أثناء حساب الرواتب: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * HR Dashboard (Detailed)
+     */
+    public function dashboard()
+    {
+        $tenant = app('tenant');
+        $user = auth()->user();
+
+        $stats = [
+            'total_employees' => Employee::where('tenant_id', $tenant->id)->active()->count(),
+            'present_today' => Attendance::where('tenant_id', $tenant->id)->where('date', today())->count(),
+            'on_leave' => Leave::where('tenant_id', $tenant->id)->where('status', 'approved')->whereBetween('start_date', [today(), today()->addDays(30)])->count(),
+            'pending_requests' => Leave::where('tenant_id', $tenant->id)->where('status', 'pending')->count(),
+            'total_departments' => Department::where('tenant_id', $tenant->id)->active()->count(),
+            'total_positions' => Position::where('tenant_id', $tenant->id)->active()->count(),
+            'pending_leaves' => Leave::where('tenant_id', $tenant->id)->pending()->count(),
+        ];
+
+        // Get recent positions
+        $recent_positions = Position::where('tenant_id', $tenant->id)
+            ->with('department')
+            ->active()
+            ->latest()
+            ->take(5)
+            ->get();
+
+        // Expiring contracts
+        $expiringContracts = EmploymentContract::where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->whereBetween('end_date', [today(), today()->addDays(60)])
+            ->with('employee')
+            ->orderBy('end_date')
+            ->limit(5)
+            ->get();
+
+        // Pending requests
+        $pendingRequests = Leave::where('tenant_id', $tenant->id)
+            ->where('status', 'pending')
+            ->with('employee')
+            ->latest()
+            ->limit(5)
+            ->get();
+
+        // Recent attendance
+        $recentAttendance = Attendance::where('tenant_id', $tenant->id)
+            ->where('date', '>=', today()->subDays(30))
+            ->with('employee')
+            ->get();
+
+        // Get current user's employee record and today's attendance
+        $employee = Employee::where('tenant_id', $tenant->id)
+            ->where('user_id', auth()->id())
+            ->first();
+        
+        $todayAttendance = null;
+        $hasLeaveToday = false;
+        
+        if ($employee) {
+            $todayAttendance = Attendance::where('tenant_id', $tenant->id)
+                ->where('employee_id', $employee->id)
+                ->whereDate('date', today())
+                ->first();
+            
+            // Check if employee has approved leave today
+            $hasLeaveToday = Leave::where('tenant_id', $tenant->id)
+                ->where('employee_id', $employee->id)
+                ->where('status', 'approved')
+                ->whereDate('start_date', '<=', today())
+                ->whereDate('end_date', '>=', today())
+                ->exists();
+        }
+
+        return view('modules.hr.dashboard', compact('tenant', 'user', 'stats', 'recent_positions', 'expiringContracts', 'pendingRequests', 'recentAttendance', 'employee', 'todayAttendance', 'hasLeaveToday'));
+    }
+    
+    /**
+     * Check In/Out Attendance
+     */
+    public function checkAttendance(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            $user = auth()->user();
+            
+            // Get employee record for current user
+            $employee = Employee::where('tenant_id', $tenant->id)
+                ->where('user_id', $user->id)
+                ->first();
+            
+            if (!$employee) {
+                return response()->json([
+                    'success' => false,
+                    'message' => app()->getLocale() === 'ar' 
+                        ? 'لم يتم العثور على سجل الموظف' 
+                        : 'Employee record not found'
+                ], 404);
+            }
+            
+            // Check if employee is active
+            if (!$employee->is_active) {
+                return response()->json([
+                    'success' => false,
+                    'message' => app()->getLocale() === 'ar' 
+                        ? 'حساب الموظف غير نشط' 
+                        : 'Employee account is not active'
+                ], 403);
+            }
+            
+            // Check if employee has approved leave today
+            $hasLeaveToday = Leave::where('tenant_id', $tenant->id)
+                ->where('employee_id', $employee->id)
+                ->where('status', 'approved')
+                ->whereDate('start_date', '<=', today())
+                ->whereDate('end_date', '>=', today())
+                ->exists();
+            
+            if ($hasLeaveToday) {
+                return response()->json([
+                    'success' => false,
+                    'message' => app()->getLocale() === 'ar' 
+                        ? 'لديك إجازة معتمدة اليوم، لا يمكنك تسجيل الحضور' 
+                        : 'You have an approved leave today, cannot check in'
+                ], 400);
+            }
+            
+            // Get or create today's attendance record
+            $todayAttendance = Attendance::firstOrCreate(
+                [
+                    'tenant_id' => $tenant->id,
+                    'employee_id' => $employee->id,
+                    'date' => today(),
+                ],
+                [
+                    'scheduled_in' => '09:00:00', // Default, can be from employee schedule
+                    'scheduled_out' => '17:00:00', // Default, can be from employee schedule
+                    'status' => 'present',
+                ]
+            );
+            
+            $action = null;
+            $message = '';
+            $checkTime = now()->format('H:i:s');
+            
+            // Smart check: if already checked in, do check out
+            if ($todayAttendance->check_in && !$todayAttendance->check_out) {
+                // Check Out
+                $todayAttendance->check_out = $checkTime;
+                $todayAttendance->save();
+                $action = 'check_out';
+                $message = app()->getLocale() === 'ar' 
+                    ? 'تم تسجيل الانصراف بنجاح في ' . $checkTime
+                    : 'Checked out successfully at ' . $checkTime;
+            } elseif (!$todayAttendance->check_in) {
+                // Check In
+                $todayAttendance->check_in = $checkTime;
+                
+                // Check if late
+                $scheduledIn = \Carbon\Carbon::parse($todayAttendance->scheduled_in);
+                $checkInTime = \Carbon\Carbon::parse($checkTime);
+                
+                if ($checkInTime->greaterThan($scheduledIn)) {
+                    $todayAttendance->late_minutes = $scheduledIn->diffInMinutes($checkInTime);
+                    $todayAttendance->status = 'late';
+                } else {
+                    $todayAttendance->status = 'present';
+                }
+                
+                $todayAttendance->save();
+                $action = 'check_in';
+                $message = app()->getLocale() === 'ar' 
+                    ? 'تم تسجيل الحضور بنجاح في ' . $checkTime
+                    : 'Checked in successfully at ' . $checkTime;
+            } else {
+                // Already checked in and out
+                return response()->json([
+                    'success' => false,
+                    'message' => app()->getLocale() === 'ar' 
+                        ? 'تم تسجيل الحضور والانصراف لهذا اليوم بالفعل' 
+                        : 'Already checked in and out for today'
+                ], 400);
+            }
+            
+            // Reload attendance to get calculated fields
+            $todayAttendance->refresh();
+            
+            return response()->json([
+                'success' => true,
+                'action' => $action,
+                'message' => $message,
+                'attendance' => [
+                    'check_in' => $todayAttendance->check_in,
+                    'check_out' => $todayAttendance->check_out,
+                    'status' => $todayAttendance->status,
+                    'late_minutes' => $todayAttendance->late_minutes,
+                    'working_hours' => $todayAttendance->working_hours,
+                ]
+            ]);
+            
+        } catch (\Exception $e) {
+            \Log::error('Error checking attendance: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء تسجيل الحضور' 
+                    : 'An error occurred while checking attendance'
+            ], 500);
+        }
+    }
+
+    /**
+     * Organization Chart
+     */
+    public function organizationChart()
+    {
+        $tenant = app('tenant');
+        $departments = Department::where('tenant_id', $tenant->id)
+            ->active()
+            ->with(['employees.position'])
+            ->get();
+
+        return view('modules.hr.organization-chart', compact('departments'));
+    }
+
+    /**
+     * Contracts List
+     */
+    public function contracts()
+    {
+        $this->checkEmployeeAccess();
+        try {
+            $tenant = app('tenant');
+            
+            if (!$tenant) {
+                abort(404, 'Tenant not found');
+            }
+            
+            $contracts = EmploymentContract::where('tenant_id', $tenant->id)
+                ->with(['employee.position', 'employee.department'])
+                ->latest()
+                ->paginate(20);
+
+            return view('modules.hr.contracts.index', compact('contracts'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading contracts: ' . $e->getMessage());
+            $contracts = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1);
+            return view('modules.hr.contracts.index', compact('contracts'))
+                ->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في تحميل العقود' : 'Error loading contracts');
+        }
+    }
+
+    /**
+     * Show Create Contract Form
+     */
+    public function contractsCreate()
+    {
+        $tenant = app('tenant');
+        $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+        $positions = Position::where('tenant_id', $tenant->id)->get();
+
+        return view('modules.hr.contracts.create', compact('employees', 'positions'));
+    }
+
+    /**
+     * Store New Contract
+     */
+    public function contractsStore(Request $request)
+    {
+        $tenant = app('tenant');
+
+        $validated = $request->validate([
+            'employee_id' => 'required|exists:hr_employees,id',
+            'contract_number' => 'nullable|string',
+            'type' => 'required|in:permanent,fixed_term,temporary,part_time',
+            'position_id' => 'required|exists:hr_positions,id',
+            'start_date' => 'required|date',
+            'end_date' => 'nullable|date|after:start_date',
+            'basic_salary' => 'required|numeric|min:0',
+            'allowances' => 'nullable|numeric|min:0',
+            'status' => 'required|in:draft,active,expired,terminated',
+            'terms' => 'nullable|string',
+            'notes' => 'nullable|string',
+            'contract_file' => 'nullable|file|mimes:pdf,doc,docx|max:5120',
+        ]);
+
+        // Auto-generate contract number if not provided
+        if (empty($validated['contract_number'])) {
+            $lastContract = EmploymentContract::where('tenant_id', $tenant->id)
+                ->orderBy('contract_number', 'desc')
+                ->first();
+            
+            if ($lastContract && preg_match('/CNT-(\d+)/', $lastContract->contract_number, $matches)) {
+                $nextNumber = intval($matches[1]) + 1;
+            } else {
+                $nextNumber = 1;
+            }
+            $validated['contract_number'] = 'CNT-' . str_pad($nextNumber, 6, '0', STR_PAD_LEFT);
+        } else {
+            // Check uniqueness with tenant
+            $exists = EmploymentContract::where('tenant_id', $tenant->id)
+                ->where('contract_number', $validated['contract_number'])
+                ->exists();
+            if ($exists) {
+                return back()->withErrors(['contract_number' => app()->getLocale() === 'ar' ? 'رقم العقد مستخدم بالفعل' : 'Contract number already exists'])->withInput();
+            }
+        }
+
+        $validated['tenant_id'] = $tenant->id;
+
+        if ($request->hasFile('contract_file')) {
+            $validated['contract_file'] = $request->file('contract_file')->store('contracts', 'public');
+        }
+
+        EmploymentContract::create($validated);
+
+        return redirect()->route('modules.hr.contracts')
+            ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة العقد بنجاح' : 'Contract added successfully');
+    }
+
+    /**
+     * Attendance Records
+     */
+    public function attendanceRecords(Request $request)
+    {
+        $tenant = app('tenant');
+        $startDate = $request->get('start_date', today()->startOfMonth());
+        $endDate = $request->get('end_date', today());
+
+        $records = Attendance::where('tenant_id', $tenant->id)
+            ->whereBetween('date', [$startDate, $endDate])
+            ->with('employee')
+            ->latest()
+            ->paginate(30);
+
+        return view('modules.hr.attendance.records', compact('records', 'startDate', 'endDate'));
+    }
+
+    /**
+     * Attendance Sheets
+     */
+    public function attendanceSheets(Request $request)
+    {
+        $tenant = app('tenant');
+        $month = $request->get('month', now()->month);
+        $year = $request->get('year', now()->year);
+
+        $employees = Employee::where('tenant_id', $tenant->id)
+            ->active()
+            ->with(['attendances' => function($query) use ($month, $year) {
+                $query->whereMonth('date', $month)->whereYear('date', $year);
+            }])
+            ->get();
+
+        return view('modules.hr.attendance.sheets', compact('employees', 'month', 'year'));
+    }
+
+    /**
+     * Working Days
+     */
+    public function workingDays()
+    {
+        $tenant = app('tenant');
+        // يمكن إضافة جدول working_days لاحقاً
+        return view('modules.hr.attendance.days', compact('tenant'));
+    }
+
+    /**
+     * Attendance Sessions Log
+     */
+    public function attendanceSessions(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            
+            if (!$tenant) {
+                abort(404, 'Tenant not found');
+            }
+            
+            $date = $request->get('date', today()->format('Y-m-d'));
+            $selectedDate = \Carbon\Carbon::parse($date);
+
+            $sessions = Attendance::where('tenant_id', $tenant->id)
+                ->whereDate('date', $selectedDate)
+                ->with(['employee.department', 'employee.position'])
+                ->orderBy('check_in', 'desc')
+                ->get();
+
+            return view('modules.hr.attendance.sessions', compact('sessions', 'selectedDate'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading attendance sessions: ' . $e->getMessage());
+            $sessions = collect([]);
+            return view('modules.hr.attendance.sessions', compact('sessions'))
+                ->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في تحميل جلسات الحضور' : 'Error loading attendance sessions');
+        }
+    }
+
+    /**
+     * Leave Requests
+     */
+    public function leaveRequests(Request $request)
+    {
+        $tenant = app('tenant');
+        $status = $request->get('status', 'all');
+
+        $query = Leave::where('tenant_id', $tenant->id)
+            ->with('employee');
+
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $leaves = $query->latest()->paginate(20);
+
+        return view('modules.hr.leaves.requests', compact('leaves', 'status'));
+    }
+
+    /**
+     * Show Create Leave Form
+     */
+    public function leavesCreate()
+    {
+        $tenant = app('tenant');
+        $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+
+        return view('modules.hr.leaves.create', compact('employees'));
+    }
+
+    /**
+     * Store New Leave Request
+     */
+    public function leavesStore(Request $request)
+    {
+        $tenant = app('tenant');
+
+        $validated = $request->validate([
+            'employee_id' => 'required|exists:hr_employees,id',
+            'type' => 'required|in:annual,sick,emergency,unpaid,maternity,permission',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+            'reason' => 'required|string',
+            'notes' => 'nullable|string',
+            'status' => 'required|in:pending,approved,rejected',
+        ]);
+
+        $validated['tenant_id'] = $tenant->id;
+        
+        // Calculate days
+        $start = \Carbon\Carbon::parse($validated['start_date']);
+        $end = \Carbon\Carbon::parse($validated['end_date']);
+        $validated['days'] = $start->diffInDays($end) + 1;
+
+        Leave::create($validated);
+
+        return redirect()->route('modules.hr.leaves.requests')
+            ->with('success', app()->getLocale() === 'ar' ? 'تم إرسال طلب الإجازة بنجاح' : 'Leave request submitted successfully');
+    }
+
+    /**
+     * Leave Permissions
+     */
+    public function leavePermissions()
+    {
+        try {
+            $tenant = app('tenant');
+            
+            if (!$tenant) {
+                abort(404, 'Tenant not found');
+            }
+            
+            // Get leaves that are short-term (less than 1 day) - these are typically permissions
+            $permissions = Leave::where('tenant_id', $tenant->id)
+                ->where('days_count', '<=', 1)
+                ->whereIn('leave_type', ['emergency', 'unpaid']) // Common types for permissions
+                ->with(['employee.department', 'employee.position'])
+                ->latest()
+                ->paginate(20);
+
+            return view('modules.hr.leaves.permissions', compact('permissions'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading leave permissions: ' . $e->getMessage());
+            $permissions = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1);
+            return view('modules.hr.leaves.permissions', compact('permissions'))
+                ->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في تحميل أذونات الإجازة' : 'Error loading leave permissions');
+        }
+    }
+
+    /**
+     * Leave Balance
+     */
+    public function leaveBalance()
+    {
+        $tenant = app('tenant');
+        $employees = Employee::where('tenant_id', $tenant->id)
+            ->active()
+            ->with(['leaves' => function($query) {
+                $query->whereYear('start_date', now()->year);
+            }])
+            ->get();
+
+        return view('modules.hr.leaves.balance', compact('employees'));
+    }
+
+    /**
+     * Shifts Management
+     */
+    public function shiftsManage()
+    {
+        $tenant = app('tenant');
+        // يمكن إضافة جدول shifts لاحقاً
+        return view('modules.hr.shifts.manage', compact('tenant'));
+    }
+
+    /**
+     * Custom Shifts
+     */
+    public function shiftsCustom()
+    {
+        $tenant = app('tenant');
+        return view('modules.hr.shifts.custom', compact('tenant'));
+    }
+
+    /**
+     * Shifts Schedule
+     */
+    public function shiftsSchedule()
+    {
+        $tenant = app('tenant');
+        return view('modules.hr.shifts.schedule', compact('tenant'));
+    }
+
+    /**
+     * Payslips
+     */
+    public function payslips(Request $request)
+    {
+        $tenant = app('tenant');
+        $year = $request->get('year', now()->year);
+        $month = $request->get('month', now()->month);
+
+        $payslips = Payroll::where('tenant_id', $tenant->id)
+            ->where('year', $year)
+            ->where('month', $month)
+            ->with('employee')
+            ->latest()
+            ->paginate(20);
+
+        return view('modules.hr.payslips.index', compact('payslips', 'year', 'month'));
+    }
+
+    /**
+     * GOSI Reports
+     */
+    public function gosi()
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $employees = Employee::where('tenant_id', $tenant->id)
+            ->active()
+            ->with('payrolls')
+            ->get();
+
+        return view('modules.hr.gosi.index', compact('employees'));
+    }
+
+    /**
+     * Requests Management - صفحة شاملة لجميع الطلبات
+     */
+    public function requests()
+    {
+        try {
+            $tenant = app('tenant');
+            $user = auth()->user();
+            
+            // إذا كان المستخدم موظفاً، عرض طلباته فقط
+            $employee = $this->getCurrentEmployee();
+            
+            if ($employee) {
+                // الموظف يرى طلباته فقط
+                $leaves = Leave::where('tenant_id', $tenant->id)
+                    ->where('employee_id', $employee->id)
+                    ->with('employee')
+                    ->latest()
+                    ->get();
+                
+                $muqeemRequests = Muqeem::where('tenant_id', $tenant->id)
+                    ->where('employee_id', $employee->id)
+                    ->with('employee')
+                    ->latest()
+                    ->get();
+            } else {
+                // المدير يرى جميع الطلبات المعلقة
+                $leaves = Leave::where('tenant_id', $tenant->id)
+                    ->where('status', 'pending')
+                    ->with('employee')
+                    ->latest()
+                    ->get();
+                
+                $muqeemRequests = Muqeem::where('tenant_id', $tenant->id)
+                    ->where('status', 'pending')
+                    ->with('employee')
+                    ->latest()
+                    ->get();
+            }
+
+            return view('modules.hr.requests.index', compact('leaves', 'muqeemRequests', 'employee'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading requests: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Reports
+     */
+    public function reports()
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        return view('modules.hr.reports.index', compact('tenant'));
+    }
+
+    /**
+     * Settings
+     */
+    public function settings()
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        return view('modules.hr.settings.index', compact('tenant'));
+    }
+
+    /**
+     * Attendance Settings
+     */
+    public function settingsAttendance()
+    {
+        $tenant = app('tenant');
+        return view('modules.hr.settings.attendance', compact('tenant'));
+    }
+
+    /**
+     * Leave Settings
+     */
+    public function settingsLeaves()
+    {
+        $tenant = app('tenant');
+        return view('modules.hr.settings.leaves', compact('tenant'));
+    }
+
+    /**
+     * Payroll Settings
+     */
+    public function settingsPayroll()
+    {
+        $tenant = app('tenant');
+        return view('modules.hr.settings.payroll', compact('tenant'));
+    }
+
+    /**
+     * GOSI Settings
+     */
+    public function settingsGosi()
+    {
+        $tenant = app('tenant');
+        return view('modules.hr.settings.gosi', compact('tenant'));
+    }
+
+    /**
+     * Show Create Password Form for Employee
+     */
+    public function employeeCreatePassword($id)
+    {
+        $tenant = app('tenant');
+        $employee = Employee::where('tenant_id', $tenant->id)->findOrFail($id);
+
+        return view('modules.hr.employees.create-password', compact('employee'));
+    }
+
+    /**
+     * Store Password for Employee
+     */
+    public function employeeStorePassword(Request $request, $id)
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = Employee::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            $validated = $request->validate([
+                'password' => 'required|string|min:8|confirmed',
+            ], [
+                'password.required' => app()->getLocale() === 'ar' ? 'كلمة المرور مطلوبة' : 'Password is required',
+                'password.min' => app()->getLocale() === 'ar' ? 'كلمة المرور يجب أن تكون 8 أحرف على الأقل' : 'Password must be at least 8 characters',
+                'password.confirmed' => app()->getLocale() === 'ar' ? 'تأكيد كلمة المرور غير متطابق' : 'Password confirmation does not match',
+            ]);
+
+            // البحث عن مستخدم موجود أو إنشاء مستخدم جديد
+            $user = User::where('email', $employee->email)
+                ->where('tenant_id', $tenant->id)
+                ->first();
+
+            if (!$user) {
+                // إنشاء مستخدم جديد للموظف
+                $user = User::create([
+                    'name' => $employee->full_name,
+                    'email' => $employee->email,
+                    'password' => Hash::make($validated['password']),
+                    'tenant_id' => $tenant->id,
+                    'role' => 'user', // الموظفون يستخدمون role: 'user'
+                    'phone' => $employee->phone,
+                    'is_active' => true,
+                ]);
+            } else {
+                // تحديث كلمة المرور فقط
+                $user->update([
+                    'password' => Hash::make($validated['password']),
+                ]);
+            }
+
+            // ربط الموظف بالمستخدم
+            $employee->update([
+                'user_id' => $user->id,
+            ]);
+
+            return redirect()->route('modules.hr.employees')
+                ->with('success', app()->getLocale() === 'ar' 
+                    ? 'تم إنشاء/تحديث كلمة المرور بنجاح. يمكن للموظف الآن تسجيل الدخول بكود الشركة: ' . $tenant->company_code 
+                    : 'Password created/updated successfully. Employee can now login with company code: ' . $tenant->company_code);
+        } catch (\Illuminate\Database\QueryException $e) {
+            if ($e->getCode() == 23000) {
+                // Duplicate entry error
+                return back()->withInput()
+                    ->with('error', app()->getLocale() === 'ar' 
+                        ? 'البريد الإلكتروني مستخدم بالفعل. سيتم تحديث كلمة المرور فقط.' 
+                        : 'Email already exists. Password will be updated only.')
+                    ->withErrors(['email' => app()->getLocale() === 'ar' ? 'البريد الإلكتروني مستخدم بالفعل' : 'Email already exists']);
+            }
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء إنشاء كلمة المرور. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while creating password. Please try again.');
+        } catch (\Exception $e) {
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.' 
+                    : 'An unexpected error occurred. Please try again.');
+        }
+    }
+
+    /**
+     * Check if current user is an employee
+     */
+    protected function isEmployee(): bool
+    {
+        $tenant = app('tenant');
+        $user = auth()->user();
+        
+        return Employee::where('tenant_id', $tenant->id)
+            ->where('user_id', $user->id)
+            ->exists();
+    }
+
+    /**
+     * Get current user's employee record
+     */
+    protected function getCurrentEmployee()
+    {
+        $tenant = app('tenant');
+        $user = auth()->user();
+        
+        return Employee::where('tenant_id', $tenant->id)
+            ->where('user_id', $user->id)
+            ->first();
+    }
+
+    /**
+     * Mudad (WPS) - List all salary transfers
+     */
+    public function mudad(Request $request)
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $year = $request->get('year', now()->year);
+        $month = $request->get('month', now()->month);
+        $status = $request->get('status', 'all');
+
+        $query = Mudad::where('tenant_id', $tenant->id)
+            ->with(['employee.department', 'employee.position', 'payroll']);
+
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($year && $month) {
+            $query->whereYear('transfer_date', $year)
+                  ->whereMonth('transfer_date', $month);
+        }
+
+        $mudad = $query->latest('transfer_date')->paginate(20);
+
+        return view('modules.hr.mudad.index', compact('mudad', 'year', 'month', 'status'));
+    }
+
+    /**
+     * Show Create Mudad Form
+     */
+    public function mudadCreate()
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+        $payrolls = Payroll::where('tenant_id', $tenant->id)
+            ->where('status', 'approved')
+            ->where('net_salary', '>', 0)
+            ->with('employee')
+            ->latest()
+            ->get();
+
+        return view('modules.hr.mudad.create', compact('employees', 'payrolls'));
+    }
+
+    /**
+     * Store New Mudad Record
+     */
+    public function mudadStore(Request $request)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+
+            $validated = $request->validate([
+                'employee_id' => 'required|exists:hr_employees,id',
+                'payroll_id' => 'nullable|exists:hr_payroll,id',
+                'transfer_date' => 'required|date',
+                'salary_amount' => 'required|numeric|min:0',
+                'bank_name' => 'nullable|string|max:255',
+                'bank_account' => 'nullable|string|max:255',
+                'iban' => 'nullable|string|max:255',
+                'wps_file_number' => 'nullable|string|max:255',
+                'notes' => 'nullable|string',
+            ]);
+
+            // Get employee bank info if not provided
+            $employee = Employee::find($validated['employee_id']);
+            if ($employee && empty($validated['bank_name'])) {
+                $validated['bank_name'] = $employee->bank_name;
+                $validated['bank_account'] = $employee->bank_account_number;
+                $validated['iban'] = $employee->iban;
+            }
+
+            // Get salary from payroll if payroll_id is provided
+            if (!empty($validated['payroll_id'])) {
+                $payroll = Payroll::find($validated['payroll_id']);
+                if ($payroll) {
+                    $validated['salary_amount'] = $payroll->net_salary;
+                }
+            }
+
+            $validated['tenant_id'] = $tenant->id;
+            $validated['status'] = 'pending';
+
+            Mudad::create($validated);
+
+            return redirect()->route('modules.hr.mudad')
+                ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة سجل مدد بنجاح' : 'Mudad record added successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error creating mudad: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء إضافة السجل. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while adding the record. Please try again.');
+        }
+    }
+
+    /**
+     * Show Edit Mudad Form
+     */
+    public function mudadEdit($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $mudad = Mudad::where('tenant_id', $tenant->id)->findOrFail($id);
+            $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+            $payrolls = Payroll::where('tenant_id', $tenant->id)
+                ->where('status', 'approved')
+                ->with('employee')
+                ->latest()
+                ->get();
+
+            return view('modules.hr.mudad.edit', compact('mudad', 'employees', 'payrolls'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading mudad edit: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Update Mudad Record
+     */
+    public function mudadUpdate(Request $request, $id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $mudad = Mudad::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            $validated = $request->validate([
+                'employee_id' => 'required|exists:hr_employees,id',
+                'payroll_id' => 'nullable|exists:hr_payroll,id',
+                'transfer_date' => 'required|date',
+                'salary_amount' => 'required|numeric|min:0',
+                'bank_name' => 'nullable|string|max:255',
+                'bank_account' => 'nullable|string|max:255',
+                'iban' => 'nullable|string|max:255',
+                'wps_file_number' => 'nullable|string|max:255',
+                'notes' => 'nullable|string',
+            ]);
+
+            $mudad->update($validated);
+
+            return redirect()->route('modules.hr.mudad')
+                ->with('success', app()->getLocale() === 'ar' ? 'تم تحديث سجل مدد بنجاح' : 'Mudad record updated successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error updating mudad: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء تحديث السجل. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while updating the record. Please try again.');
+        }
+    }
+
+    /**
+     * Submit Mudad to WPS
+     */
+    public function mudadSubmit($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $mudad = Mudad::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            if ($mudad->status !== 'pending') {
+                return back()->with('error', app()->getLocale() === 'ar' ? 'لا يمكن إرسال هذا السجل' : 'Cannot submit this record');
+            }
+
+            $mudad->update([
+                'status' => 'submitted',
+                'submission_date' => now(),
+            ]);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم إرسال السجل إلى نظام مدد بنجاح' : 'Record submitted to Mudad successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error submitting mudad: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء إرسال السجل. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while submitting the record. Please try again.');
+        }
+    }
+
+    /**
+     * Approve Mudad
+     */
+    public function mudadApprove($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $mudad = Mudad::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            $mudad->update([
+                'status' => 'approved',
+                'approval_date' => now(),
+            ]);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم اعتماد السجل بنجاح' : 'Record approved successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error approving mudad: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء اعتماد السجل. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while approving the record. Please try again.');
+        }
+    }
+
+    /**
+     * Reject Mudad
+     */
+    public function mudadReject(Request $request, $id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $mudad = Mudad::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            $validated = $request->validate([
+                'rejection_reason' => 'required|string',
+            ]);
+
+            $mudad->update([
+                'status' => 'rejected',
+                'rejection_reason' => $validated['rejection_reason'],
+            ]);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم رفض السجل' : 'Record rejected');
+        } catch (\Exception $e) {
+            \Log::error('Error rejecting mudad: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء رفض السجل. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while rejecting the record. Please try again.');
+        }
+    }
+
+    /**
+     * Muqeem - List all requests
+     */
+    public function muqeem(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            
+            // الموظفون يمكنهم رؤية طلباتهم فقط، المديرون يرون الجميع
+            $type = $request->get('type', 'all');
+            $status = $request->get('status', 'all');
+
+            $query = Muqeem::where('tenant_id', $tenant->id)
+                ->with(['employee.department', 'employee.position']);
+
+            if ($employee) {
+                // الموظف يرى طلباته فقط
+                $query->where('employee_id', $employee->id);
+            }
+
+            if ($type !== 'all') {
+                $query->where('type', $type);
+            }
+
+            if ($status !== 'all') {
+                $query->where('status', $status);
+            }
+
+            $muqeem = $query->latest('request_date')->paginate(20);
+
+            return view('modules.hr.muqeem.index', compact('muqeem', 'type', 'status'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading muqeem: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Show Create Muqeem Request Form
+     */
+    public function muqeemCreate()
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            
+            // إذا كان موظفاً، يستخدم سجله فقط
+            if ($employee) {
+                $employees = collect([$employee]);
+            } else {
+                $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+            }
+
+            return view('modules.hr.muqeem.create', compact('employees'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading muqeem create: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Store New Muqeem Request
+     */
+    public function muqeemStore(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+
+            $validated = $request->validate([
+                'employee_id' => 'required|exists:hr_employees,id',
+                'type' => 'required|in:iqama_renewal,exit_reentry,final_exit',
+                'iqama_number' => 'required|string|max:255',
+                'iqama_expiry_date' => 'nullable|date',
+                'new_expiry_date' => 'nullable|date',
+                'request_date' => 'required|date',
+                'notes' => 'nullable|string',
+                'document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            ]);
+
+            // إذا كان موظفاً، التأكد من أنه يضيف طلباً لنفسه فقط
+            // المديرون يمكنهم إضافة طلبات لأي موظف
+            if ($employee && $validated['employee_id'] != $employee->id) {
+                return back()->withInput()
+                    ->with('error', app()->getLocale() === 'ar' 
+                        ? 'لا يمكنك إضافة طلب لموظف آخر' 
+                        : 'You cannot add a request for another employee');
+            }
+
+            $validated['tenant_id'] = $tenant->id;
+            $validated['status'] = Muqeem::STATUS_PENDING;
+
+            if ($request->hasFile('document')) {
+                $validated['document_path'] = $request->file('document')->store('muqeem', 'public');
+            }
+
+            Muqeem::create($validated);
+
+            return redirect()->route('modules.hr.muqeem')
+                ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة الطلب بنجاح' : 'Request added successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error creating muqeem: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء إضافة الطلب. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while adding the request. Please try again.');
+        }
+    }
+
+    /**
+     * Show Edit Muqeem Form
+     */
+    public function muqeemEdit($id)
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            $muqeem = Muqeem::where('tenant_id', $tenant->id)->findOrFail($id);
+            
+            // إذا كان موظفاً، التأكد من أنه يعدل طلبه فقط
+            if ($employee && $muqeem->employee_id != $employee->id) {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'لا يمكنك تعديل طلب موظف آخر' 
+                    : 'You cannot edit another employee\'s request');
+            }
+            
+            if ($employee) {
+                $employees = collect([$employee]);
+            } else {
+                $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+            }
+
+            return view('modules.hr.muqeem.edit', compact('muqeem', 'employees'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading muqeem edit: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Update Muqeem Request
+     */
+    public function muqeemUpdate(Request $request, $id)
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            $muqeem = Muqeem::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            // إذا كان موظفاً، التأكد من أنه يعدل طلبه فقط
+            if ($employee && $muqeem->employee_id != $employee->id) {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'لا يمكنك تعديل طلب موظف آخر' 
+                    : 'You cannot edit another employee\'s request');
+            }
+
+            $validated = $request->validate([
+                'employee_id' => 'required|exists:hr_employees,id',
+                'type' => 'required|in:iqama_renewal,exit_reentry,final_exit',
+                'iqama_number' => 'required|string|max:255',
+                'iqama_expiry_date' => 'nullable|date',
+                'new_expiry_date' => 'nullable|date',
+                'request_date' => 'required|date',
+                'notes' => 'nullable|string',
+                'document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            ]);
+
+            if ($request->hasFile('document')) {
+                $validated['document_path'] = $request->file('document')->store('muqeem', 'public');
+            }
+
+            $muqeem->update($validated);
+
+            return redirect()->route('modules.hr.muqeem')
+                ->with('success', app()->getLocale() === 'ar' ? 'تم تحديث الطلب بنجاح' : 'Request updated successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error updating muqeem: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء تحديث الطلب. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while updating the request. Please try again.');
+        }
+    }
+
+    /**
+     * Muqeem - Iqama Renewal List
+     */
+    public function muqeemIqamaRenewal()
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            
+            $query = Muqeem::where('tenant_id', $tenant->id)
+                ->where('type', Muqeem::TYPE_IQAMA_RENEWAL)
+                ->with(['employee.department', 'employee.position']);
+            
+            if ($employee) {
+                $query->where('employee_id', $employee->id);
+            }
+            
+            $muqeem = $query->latest('request_date')->paginate(20);
+
+            return view('modules.hr.muqeem.iqama-renewal', compact('muqeem'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading muqeem iqama renewal: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Muqeem - Exit Re-entry List
+     */
+    public function muqeemExitReentry()
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            
+            $query = Muqeem::where('tenant_id', $tenant->id)
+                ->where('type', Muqeem::TYPE_EXIT_REENTRY)
+                ->with(['employee.department', 'employee.position']);
+            
+            if ($employee) {
+                $query->where('employee_id', $employee->id);
+            }
+            
+            $muqeem = $query->latest('request_date')->paginate(20);
+
+            return view('modules.hr.muqeem.exit-reentry', compact('muqeem'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading muqeem exit reentry: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Muqeem - Final Exit List
+     */
+    public function muqeemFinalExit()
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            
+            $query = Muqeem::where('tenant_id', $tenant->id)
+                ->where('type', Muqeem::TYPE_FINAL_EXIT)
+                ->with(['employee.department', 'employee.position']);
+            
+            if ($employee) {
+                $query->where('employee_id', $employee->id);
+            }
+            
+            $muqeem = $query->latest('request_date')->paginate(20);
+
+            return view('modules.hr.muqeem.final-exit', compact('muqeem'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading muqeem final exit: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Submit Muqeem Request
+     */
+    public function muqeemSubmit($id)
+    {
+        try {
+            $tenant = app('tenant');
+            $employee = $this->getCurrentEmployee();
+            $muqeem = Muqeem::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            // إذا كان موظفاً، التأكد من أنه يرسل طلبه فقط
+            if ($employee && $muqeem->employee_id != $employee->id) {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'لا يمكنك إرسال طلب موظف آخر' 
+                    : 'You cannot submit another employee\'s request');
+            }
+
+            if ($muqeem->status !== Muqeem::STATUS_PENDING) {
+                return back()->with('error', app()->getLocale() === 'ar' ? 'لا يمكن إرسال هذا الطلب' : 'Cannot submit this request');
+            }
+
+            $muqeem->update([
+                'status' => Muqeem::STATUS_SUBMITTED,
+                'submission_date' => now(),
+            ]);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم إرسال الطلب إلى مقيم بنجاح' : 'Request submitted to Muqeem successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error submitting muqeem: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء إرسال الطلب. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while submitting the request. Please try again.');
+        }
+    }
+
+    /**
+     * Approve Muqeem Request
+     */
+    public function muqeemApprove($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $muqeem = Muqeem::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            $muqeem->update([
+                'status' => Muqeem::STATUS_APPROVED,
+                'approval_date' => now(),
+            ]);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم اعتماد الطلب بنجاح' : 'Request approved successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error approving muqeem: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء اعتماد الطلب. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while approving the request. Please try again.');
+        }
+    }
+
+    /**
+     * Reject Muqeem Request
+     */
+    public function muqeemReject(Request $request, $id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $muqeem = Muqeem::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            $validated = $request->validate([
+                'rejection_reason' => 'required|string',
+            ]);
+
+            $muqeem->update([
+                'status' => Muqeem::STATUS_REJECTED,
+                'rejection_reason' => $validated['rejection_reason'],
+            ]);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم رفض الطلب' : 'Request rejected');
+        } catch (\Exception $e) {
+            \Log::error('Error rejecting muqeem: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء رفض الطلب. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while rejecting the request. Please try again.');
+        }
+    }
+
+    /**
+     * Muqeem Management - صفحة إدارية لإدارة جميع طلبات مقيم
+     */
+    public function muqeemManage(Request $request)
+    {
+        try {
+            $this->checkEmployeeAccess(); // للمديرين فقط
+            $tenant = app('tenant');
+            $type = $request->get('type', 'all');
+            $status = $request->get('status', 'all');
+            $employee_id = $request->get('employee_id', 'all');
+
+        $query = Muqeem::where('tenant_id', $tenant->id)
+            ->with(['employee.department', 'employee.position']);
+
+        if ($type !== 'all') {
+            $query->where('type', $type);
+        }
+
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($employee_id !== 'all') {
+            $query->where('employee_id', $employee_id);
+        }
+
+        $muqeem = $query->latest('request_date')->paginate(20);
+        
+        // للحصول على قائمة الموظفين للفلترة
+        $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+
+        return view('modules.hr.muqeem.manage', compact('muqeem', 'type', 'status', 'employee_id', 'employees'));
+        } catch (\Exception $e) {
+            \Log::error('Error loading muqeem manage: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Delete Muqeem Request
+     */
+    public function muqeemDestroy($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $muqeem = Muqeem::where('tenant_id', $tenant->id)->findOrFail($id);
+            
+            $muqeem->delete();
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم حذف الطلب بنجاح' : 'Request deleted successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error deleting muqeem: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء حذف الطلب. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while deleting the request. Please try again.');
+        }
+    }
+
+    /**
+     * Complete Muqeem Request
+     */
+    public function muqeemComplete($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $muqeem = Muqeem::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            $muqeem->update([
+                'status' => Muqeem::STATUS_COMPLETED,
+            ]);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم إكمال الطلب بنجاح' : 'Request completed successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error completing muqeem: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء إكمال الطلب. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while completing the request. Please try again.');
+        }
+    }
+}

@@ -1,0 +1,175 @@
+/**
+ * Custom Scrollbar Styles for MERP
+ * يمكن استيراد هذا الملف في أي صفحة تحتاج scrollbar مخصص
+ */
+
+/* Default Scrollbar */
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(135deg, #17a2b8 0%, #3d5a9e 100%);
+    border-radius: 10px;
+    transition: all 0.3s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(135deg, #138496 0%, #2d4a7e 100%);
+}
+
+/* Firefox Scrollbar */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #17a2b8 #f1f1f1;
+}
+
+/* Thin Scrollbar */
+.scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+/* Dropdown Scrollbar */
+.dropdown-menu,
+.user-dropdown,
+.select-dropdown {
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.dropdown-menu::-webkit-scrollbar,
+.user-dropdown::-webkit-scrollbar,
+.select-dropdown::-webkit-scrollbar {
+    width: 6px;
+}
+
+.dropdown-menu::-webkit-scrollbar-thumb,
+.user-dropdown::-webkit-scrollbar-thumb,
+.select-dropdown::-webkit-scrollbar-thumb {
+    background: #17a2b8;
+    border-radius: 10px;
+}
+
+/* Table Scrollbar */
+.table-responsive {
+    max-height: 600px;
+    overflow-y: auto;
+}
+
+.table-responsive::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb {
+    background: #17a2b8;
+    border-radius: 10px;
+}
+
+/* Card Body Scrollbar */
+.card-body-scroll {
+    max-height: 500px;
+    overflow-y: auto;
+}
+
+.card-body-scroll::-webkit-scrollbar {
+    width: 6px;
+}
+
+.card-body-scroll::-webkit-scrollbar-thumb {
+    background: #17a2b8;
+    border-radius: 10px;
+}
+
+/* Modal Scrollbar */
+.modal-body {
+    max-height: calc(100vh - 200px);
+    overflow-y: auto;
+}
+
+.modal-body::-webkit-scrollbar {
+    width: 6px;
+}
+
+.modal-body::-webkit-scrollbar-thumb {
+    background: #17a2b8;
+    border-radius: 10px;
+}
+
+/* Sidebar Scrollbar */
+.sidebar,
+.sidebar-menu {
+    overflow-y: auto;
+}
+
+.sidebar::-webkit-scrollbar,
+.sidebar-menu::-webkit-scrollbar {
+    width: 6px;
+}
+
+.sidebar::-webkit-scrollbar-track,
+.sidebar-menu::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.sidebar::-webkit-scrollbar-thumb,
+.sidebar-menu::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.3);
+    border-radius: 10px;
+}
+
+.sidebar::-webkit-scrollbar-thumb:hover,
+.sidebar-menu::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.5);
+}
+
+/* Content Scroll */
+.content-scroll {
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+}
+
+.content-scroll::-webkit-scrollbar {
+    width: 8px;
+}
+
+.content-scroll::-webkit-scrollbar-thumb {
+    background: linear-gradient(135deg, #17a2b8 0%, #3d5a9e 100%);
+    border-radius: 10px;
+}
+
+/* RTL Scrollbar Support */
+html[dir="rtl"] ::-webkit-scrollbar {
+    left: 0;
+    right: auto;
+}
+
+/* Smooth Scrolling */
+html {
+    scroll-behavior: smooth;
+}
+
+/* Hide Scrollbar but keep functionality */
+.scrollbar-hidden {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+.scrollbar-hidden::-webkit-scrollbar {
+    display: none;
+}
+
+
+
+
+
+
+
+
