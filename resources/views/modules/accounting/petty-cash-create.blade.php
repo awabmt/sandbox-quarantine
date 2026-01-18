@@ -1,6 +1,6 @@
 @extends('layouts.accounting-module')
 
-@section('title', app()->getLocale() === 'ar' ? 'إضافة إذن صرف صندوق صغير' : 'Create Petty Cash Voucher')
+@section('title', app()->getLocale() === 'ar' ? 'إضافة سند نقدي' : 'Create Cash Voucher')
 
 @section('content')
 <div class="row">
@@ -9,7 +9,7 @@
             <div class="card-header">
                 <h5 class="mb-0">
                     <i class="bi bi-plus-circle me-2"></i>
-                    {{ app()->getLocale() === 'ar' ? 'إضافة إذن صرف صندوق صغير جديد' : 'Create New Petty Cash Voucher' }}
+                    {{ app()->getLocale() === 'ar' ? 'إضافة سند نقدي جديد' : 'Create New Cash Voucher' }}
                 </h5>
             </div>
             <div class="card-body">
@@ -44,8 +44,17 @@
                             @enderror
                         </div>
                         <div class="col-md-6 mb-3">
-                            <label class="form-label">{{ app()->getLocale() === 'ar' ? 'حساب الصندوق' : 'Cash Account' }} <span class="text-danger">*</span></label>
-                            <select name="cash_account_id" class="form-select @error('cash_account_id') is-invalid @enderror" required>
+                            <label class="form-label">{{ app()->getLocale() === 'ar' ? 'حساب الخزينة النقدية' : 'Cash Account' }} <span class="text-danger">*</span></label>
+                            @if($cashAccounts->isEmpty())
+                                <div class="alert alert-warning mb-2">
+                                    <i class="bi bi-exclamation-triangle me-2"></i>
+                                    {{ app()->getLocale() === 'ar' ? 'لا توجد حسابات نقدية متاحة. يرجى إضافة حسابات من' : 'No cash accounts available. Please add accounts from' }}
+                                    <a href="{{ route('accounting.chart-of-accounts') }}" class="alert-link">
+                                        {{ app()->getLocale() === 'ar' ? 'دليل الحسابات' : 'Chart of Accounts' }}
+                                    </a>
+                                </div>
+                            @endif
+                            <select name="cash_account_id" class="form-select @error('cash_account_id') is-invalid @enderror" {{ $cashAccounts->isEmpty() ? 'disabled' : 'required' }}>
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                 @foreach($cashAccounts as $account)
                                     <option value="{{ $account->id }}" {{ old('cash_account_id') == $account->id ? 'selected' : '' }}>
@@ -68,8 +77,8 @@
                             @enderror
                         </div>
                         <div class="col-md-6 mb-3">
-                            <label class="form-label">{{ app()->getLocale() === 'ar' ? 'حساب المصروف (للصرف فقط)' : 'Expense Account (for disbursement only)' }}</label>
-                            <select name="expense_account_id" class="form-select @error('expense_account_id') is-invalid @enderror">
+                            <label class="form-label">{{ app()->getLocale() === 'ar' ? 'الحساب المقابل (مصروف/مصدر)' : 'Counter Account (Expense/Source)' }} <span class="text-danger">*</span></label>
+                            <select name="expense_account_id" class="form-select @error('expense_account_id') is-invalid @enderror" required>
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                 @foreach($expenseAccounts as $account)
                                     <option value="{{ $account->id }}" {{ old('expense_account_id') == $account->id ? 'selected' : '' }}>
@@ -77,6 +86,9 @@
                                     </option>
                                 @endforeach
                             </select>
+                            <small class="text-muted">
+                                {{ app()->getLocale() === 'ar' ? 'للصرف: حساب المصروف | للتعبئة: حساب المصدر' : 'Disbursement: Expense | Replenishment: Source' }}
+                            </small>
                             @error('expense_account_id')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror

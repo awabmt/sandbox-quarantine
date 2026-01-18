@@ -104,12 +104,14 @@
                 <div class="mb-3">
                     <strong>{{ app()->getLocale() === 'ar' ? 'الحالة:' : 'Status:' }}</strong>
                     <div class="mt-2">
-                        @if($reconciliation->status === 'completed')
+                        @if(in_array($reconciliation->status, ['completed', 'مكتمل']))
                             <span class="badge bg-success">{{ app()->getLocale() === 'ar' ? 'مكتمل' : 'Completed' }}</span>
-                        @elseif($reconciliation->status === 'draft')
+                        @elseif(in_array($reconciliation->status, ['draft', 'مسودة']))
                             <span class="badge bg-warning">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
-                        @else
+                        @elseif(in_array($reconciliation->status, ['cancelled', 'ملغى']))
                             <span class="badge bg-danger">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
+                        @else
+                            <span class="badge bg-secondary">{{ $reconciliation->status }}</span>
                         @endif
                     </div>
                 </div>

@@ -66,7 +66,7 @@
                                 </div>
                                 <div>
                                     <p class="balance-sheet-label mb-1">{{ app()->getLocale() === 'ar' ? 'الأصول' : 'Assets' }}</p>
-                                    <div class="balance-sheet-value" style="color: #10b981;">{{ number_format($assets ?? 0, 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
+                                    <div class="balance-sheet-value" style="color: #10b981;">{{ number_format(abs($assets ?? 0), 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
                                 </div>
                             </div>
                         </div>
@@ -79,7 +79,7 @@
                                 </div>
                                 <div>
                                     <p class="balance-sheet-label mb-1">{{ app()->getLocale() === 'ar' ? 'الخصوم' : 'Liabilities' }}</p>
-                                    <div class="balance-sheet-value" style="color: #ef4444;">{{ number_format($liabilities ?? 0, 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
+                                    <div class="balance-sheet-value" style="color: #ef4444;">{{ number_format(abs($liabilities ?? 0), 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
                                 </div>
                             </div>
                         </div>
@@ -92,7 +92,37 @@
                                 </div>
                                 <div>
                                     <p class="balance-sheet-label mb-1">{{ app()->getLocale() === 'ar' ? 'حقوق الملكية' : 'Equity' }}</p>
-                                    <div class="balance-sheet-value" style="color: #3b82f6;">{{ number_format($equity ?? 0, 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
+                                    <div class="balance-sheet-value" style="color: #3b82f6;">{{ number_format(abs($equity ?? 0), 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- الإيرادات والمصروفات -->
+                <div class="row g-4 mt-2">
+                    <div class="col-md-6">
+                        <div class="balance-sheet-card" style="border-top: 4px solid #8b5cf6;">
+                            <div class="d-flex align-items-center" style="margin-bottom: 15px;">
+                                <div class="balance-icon-wrapper" style="width: 50px; height: 50px; border-radius: 12px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.1) 0%, rgba(139, 92, 246, 0.2) 100%); display: flex; align-items: center; justify-content: center; margin-{{ app()->getLocale() === 'ar' ? 'left' : 'right' }}: 15px; color: #8b5cf6; font-size: 1.5rem;">
+                                    <i class="bi bi-graph-up-arrow"></i>
+                                </div>
+                                <div>
+                                    <p class="balance-sheet-label mb-1">{{ app()->getLocale() === 'ar' ? 'الإيرادات' : 'Revenue' }}</p>
+                                    <div class="balance-sheet-value" style="color: #8b5cf6;">{{ number_format(abs($revenue ?? 0), 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="balance-sheet-card" style="border-top: 4px solid #f59e0b;">
+                            <div class="d-flex align-items-center" style="margin-bottom: 15px;">
+                                <div class="balance-icon-wrapper" style="width: 50px; height: 50px; border-radius: 12px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(245, 158, 11, 0.2) 100%); display: flex; align-items: center; justify-content: center; margin-{{ app()->getLocale() === 'ar' ? 'left' : 'right' }}: 15px; color: #f59e0b; font-size: 1.5rem;">
+                                    <i class="bi bi-graph-down-arrow"></i>
+                                </div>
+                                <div>
+                                    <p class="balance-sheet-label mb-1">{{ app()->getLocale() === 'ar' ? 'المصروفات' : 'Expenses' }}</p>
+                                    <div class="balance-sheet-value" style="color: #f59e0b;">{{ number_format(abs($expenses ?? 0), 2) }} <small style="font-size: 0.6em; color: #94a3b8;">ر.س</small></div>
                                 </div>
                             </div>
                         </div>
@@ -138,15 +168,17 @@
                                     <td>{{ Str::limit($entry->description ?? '-', 50) }}</td>
                                     <td class="text-end" style="font-weight: 700; color: #10b981;">{{ number_format($entry->total_debit, 2) }} <small class="text-muted">ر.س</small></td>
                                     <td class="text-end" style="font-weight: 700; color: #ef4444;">{{ number_format($entry->total_credit, 2) }} <small class="text-muted">ر.س</small></td>
-                                    <td class="text-center">
-                                        @if($entry->status === 'posted')
-                                            <span class="accounting-badge" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white;">{{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}</span>
-                                        @elseif($entry->status === 'draft')
-                                            <span class="accounting-badge" style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: white;">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
-                                        @else
-                                            <span class="accounting-badge" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white;">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
-                                        @endif
-                                    </td>
+                                                    <td class="text-center">
+                                                        @if(in_array($entry->status, ['posted', 'مراجع']))
+                                                            <span class="accounting-badge" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white;">{{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}</span>
+                                                        @elseif(in_array($entry->status, ['draft', 'مسودة']))
+                                                            <span class="accounting-badge" style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: white;">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
+                                                        @elseif(in_array($entry->status, ['cancelled', 'ملغى']))
+                                                            <span class="accounting-badge" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white;">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
+                                                        @else
+                                                            <span class="accounting-badge" style="background: linear-gradient(135deg, #94a3b8 0%, #64748b 100%); color: white;">{{ $entry->status }}</span>
+                                                        @endif
+                                                    </td>
                                     <td class="text-center">
                                         <a href="{{ route('accounting.journal-entry.show', $entry->id) }}" class="btn btn-sm" style="background: linear-gradient(135deg, rgba(0, 168, 156, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%); color: #00A89C; border: none; border-radius: 10px; padding: 8px 16px; font-weight: 700; transition: all 0.3s ease;">
                                             <i class="bi bi-eye"></i>
@@ -207,14 +239,6 @@
                                 <i class="bi bi-book-fill"></i>
                             </div>
                             <p class="quick-link-text">{{ app()->getLocale() === 'ar' ? 'دفتر الأستاذ' : 'General Ledger' }}</p>
-                        </a>
-                    </div>
-                    <div class="col-lg-3 col-md-6">
-                        <a href="{{ route('accounting.trial-balance') }}" class="quick-link-card">
-                            <div class="quick-link-icon">
-                                <i class="bi bi-clipboard-check"></i>
-                            </div>
-                            <p class="quick-link-text">{{ app()->getLocale() === 'ar' ? 'ميزان المراجعة' : 'Trial Balance' }}</p>
                         </a>
                     </div>
                     <div class="col-lg-3 col-md-6">

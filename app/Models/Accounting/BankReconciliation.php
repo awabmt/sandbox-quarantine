@@ -69,12 +69,18 @@ class BankReconciliation extends Model
     // Scopes
     public function scopeDraft($query)
     {
-        return $query->where('status', 'draft');
+        return $query->where(function($q) {
+            $q->where('status', 'draft')
+              ->orWhere('status', 'مسودة');
+        });
     }
 
     public function scopeCompleted($query)
     {
-        return $query->where('status', 'completed');
+        return $query->where(function($q) {
+            $q->where('status', 'completed')
+              ->orWhere('status', 'مكتمل');
+        });
     }
 }
 

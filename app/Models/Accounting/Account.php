@@ -28,6 +28,7 @@ class Account extends Model
         'current_balance',
         'is_active',
         'is_system',
+        'allow_negative_balance', // السماح بالرصيد السالب
         'notes',
     ];
 
@@ -36,6 +37,7 @@ class Account extends Model
         'current_balance' => 'decimal:2',
         'is_active' => 'boolean',
         'is_system' => 'boolean',
+        'allow_negative_balance' => 'boolean',
     ];
 
     /**
@@ -95,11 +97,45 @@ class Account extends Model
     }
 
     /**
-     * الحصول على إجمالي رصيد الحساب (مع الحسابات الفرعية)
+     * الحصول على رصيد الحساب من القيود المراجعة
+     */
+    public function getCalculatedBalanceAttribute(): float
+    {
+        // حساب الرصيد من القيود المراجعة (يدعم كلتا الحالتين: 'posted' و 'مراجع')
+        $debit = $this->journalEntryLines()
+            ->whereHas('journalEntry', function($q) {
+                $q->where(function($subQ) {
+                    $subQ->where('status', 'posted')
+                         ->orWhere('status', 'مراجع');
+                });
+            })
+            ->sum('debit');
+        
+        $credit = $this->journalEntryLines()
+            ->whereHas('journalEntry', function($q) {
+                $q->where(function($subQ) {
+                    $subQ->where('status', 'posted')
+                         ->orWhere('status', 'مراجع');
+                });
+            })
+            ->sum('credit');
+        
+        // حساب الرصيد حسب نوع الحساب
+        if ($this->balance_type === 'debit') {
+            $balance = ($this->opening_balance ?? 0) + $debit - $credit;
+        } else {
+            $balance = ($this->opening_balance ?? 0) + $credit - $debit;
+        }
+        
+        return $balance;
+    }
+
+    /**
+     * الحصول على إجمالي رصيد الحساب (مع الحسابات الفرعية) من القيود المراجعة
      */
     public function getTotalBalanceAttribute(): float
     {
-        $balance = $this->current_balance ?? 0;
+        $balance = $this->calculated_balance;
         
         foreach ($this->children as $child) {
             $balance += $child->total_balance;
@@ -138,6 +174,129 @@ class Account extends Model
     public function scopeOfCategory($query, string $category)
     {
         return $query->where('account_category', $category);
+    }
+
+    /**
+     * التحقق من إمكانية تعديل الحساب
+     * @return array ['allowed' => bool, 'message' => string]
+     */
+    public function canBeEdited(): array
+    {
+        // الحسابات النظامية لا يمكن تعديلها
+        if ($this->is_system) {
+            return [
+                'allowed' => false,
+                'message' => app()->getLocale() === 'ar' 
+                    ? 'لا يمكن تعديل الحسابات النظامية' 
+                    : 'Cannot edit system accounts'
+            ];
+        }
+
+        // التحقق من وجود قيود مراجعة على هذا الحساب
+        $hasPostedTransactions = $this->journalEntryLines()
+            ->whereHas('journalEntry', function($q) {
+                $q->where(function($subQ) {
+                    $subQ->where('status', 'posted')
+                         ->orWhere('status', 'مراجع');
+                });
+            })
+            ->exists();
+
+        if ($hasPostedTransactions) {
+            return [
+                'allowed' => false,
+                'message' => app()->getLocale() === 'ar' 
+                    ? "الحساب '{$this->code} - {$this->name_ar}' لديه معاملات مرحّلة. يمكن تعديل الاسم والملاحظات فقط." 
+                    : "Account '{$this->code} - {$this->name_en}' has posted transactions. Only name and notes can be edited."
+            ];
+        }
+
+        return ['allowed' => true, 'message' => ''];
+    }
+
+    /**
+     * التحقق من إمكانية حذف الحساب
+     * @return array ['allowed' => bool, 'message' => string]
+     */
+    public function canBeDeleted(): array
+    {
+        // الحسابات النظامية لا يمكن حذفها
+        if ($this->is_system) {
+            return [
+                'allowed' => false,
+                'message' => app()->getLocale() === 'ar' 
+                    ? 'لا يمكن حذف الحسابات النظامية' 
+                    : 'Cannot delete system accounts'
+            ];
+        }
+
+        // التحقق من وجود حسابات فرعية
+        if ($this->children()->count() > 0) {
+            return [
+                'allowed' => false,
+                'message' => app()->getLocale() === 'ar' 
+                    ? 'لا يمكن حذف الحساب لأنه يحتوي على حسابات فرعية' 
+                    : 'Cannot delete account with sub-accounts'
+            ];
+        }
+
+        // التحقق من وجود أي قيود (مراجعة أو مسودة)
+        if ($this->journalEntryLines()->exists()) {
+            return [
+                'allowed' => false,
+                'message' => app()->getLocale() === 'ar' 
+                    ? 'لا يمكن حذف الحساب لأنه يحتوي على معاملات. سيتم تعطيله بدلاً من حذفه.' 
+                    : 'Cannot delete account with transactions. It will be deactivated instead.',
+                'should_deactivate' => true
+            ];
+        }
+
+        return ['allowed' => true, 'message' => ''];
+    }
+
+    /**
+     * التحقق من إمكانية قبول رصيد جديد (منع الرصيد السالب)
+     * القاعدة: لا يمكن أن يكون رصيد أي حساب سالباً (أقل من صفر)
+     * @param float $debitAmount المبلغ المدين
+     * @param float $creditAmount المبلغ الدائن
+     * @return array ['allowed' => bool, 'message' => string, 'projected_balance' => float]
+     */
+    public function canAcceptTransaction(float $debitAmount, float $creditAmount): array
+    {
+        // افتراضياً: لا نسمح بالرصيد السالب إلا إذا تم تحديد ذلك صراحة
+        // allow_negative_balance يجب أن يكون TRUE صراحة للسماح بالسالب
+        $allowNegative = $this->allow_negative_balance === true;
+        
+        // حساب الرصيد الحالي من القيود المراجعة
+        $currentBalance = $this->calculated_balance;
+        
+        // حساب الرصيد المتوقع بعد العملية
+        if ($this->balance_type === 'debit') {
+            // الحسابات المدينة: الأصول والمصروفات
+            // تزيد بالمدين وتنقص بالدائن
+            $projectedBalance = $currentBalance + $debitAmount - $creditAmount;
+        } else {
+            // الحسابات الدائنة: الخصوم وحقوق الملكية والإيرادات
+            // تزيد بالدائن وتنقص بالمدين
+            $projectedBalance = $currentBalance + $creditAmount - $debitAmount;
+        }
+
+        // التحقق من الرصيد السالب - لا نسمح بأي رصيد سالب
+        if ($projectedBalance < 0 && !$allowNegative) {
+            $accountName = app()->getLocale() === 'ar' ? $this->name_ar : $this->name_en;
+            $message = app()->getLocale() === 'ar'
+                ? "⛔ لا يمكن إتمام العملية: الحساب '{$this->code} - {$accountName}' سيصبح رصيده سالباً (" . number_format($projectedBalance, 2) . " ر.س). الرصيد الحالي: " . number_format($currentBalance, 2) . " ر.س. يجب أن يكون رصيد الحساب صفر أو أكثر."
+                : "⛔ Cannot complete transaction: Account '{$this->code} - {$accountName}' would have negative balance (" . number_format($projectedBalance, 2) . "). Current balance: " . number_format($currentBalance, 2) . ". Account balance must be zero or greater.";
+            
+            return [
+                'allowed' => false,
+                'message' => $message,
+                'projected_balance' => $projectedBalance,
+                'current_balance' => $currentBalance
+            ];
+        }
+
+        return ['allowed' => true, 'message' => '', 'projected_balance' => $projectedBalance, 'current_balance' => $currentBalance];
     }
 
     /**

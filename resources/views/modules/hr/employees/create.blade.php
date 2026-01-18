@@ -38,11 +38,16 @@
                     <label class="form-label fw-semibold">
                         {{ app()->getLocale() === 'ar' ? 'رقم الموظف' : 'Employee Number' }}
                     </label>
-                    <input type="text" class="form-control" value="{{ app()->getLocale() === 'ar' ? 'سيتم إنشاؤه تلقائياً' : 'Auto-generated' }}" disabled style="background: #f0f0f0;">
+                    <input type="text" name="employee_number" class="form-control @error('employee_number') is-invalid @enderror" 
+                           value="{{ old('employee_number') }}" 
+                           placeholder="{{ app()->getLocale() === 'ar' ? 'اتركه فارغاً للتوليد التلقائي' : 'Leave empty for auto-generation' }}">
                     <small class="text-muted">
                         <i class="bi bi-info-circle me-1"></i>
-                        {{ app()->getLocale() === 'ar' ? 'سيتم إنشاء رقم الموظف تلقائياً' : 'Employee number will be auto-generated' }}
+                        {{ app()->getLocale() === 'ar' ? 'اتركه فارغاً وسيتم إنشاء رقم الموظف تلقائياً' : 'Leave empty and employee number will be auto-generated' }}
                     </small>
+                    @error('employee_number')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
                 </div>
 
                 <div class="col-md-6">
@@ -234,7 +239,65 @@
                         <div class="invalid-feedback">{{ $message }}</div>
                     @enderror
                 </div>
+            </div>
+        </div>
 
+        {{-- Bank Information --}}
+        <div class="card-merp-modern mb-4">
+            <h5 class="section-title-modern mb-4">
+                <i class="bi bi-bank me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'المعلومات المصرفية' : 'Bank Information' }}
+            </h5>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'اسم البنك' : 'Bank Name' }}
+                    </label>
+                    <input type="text" name="bank_name" class="form-control @error('bank_name') is-invalid @enderror" 
+                           value="{{ old('bank_name') }}" placeholder="{{ app()->getLocale() === 'ar' ? 'مثال: الراجحي، الأهلي، ساب' : 'e.g. Al Rajhi, Al Ahli, SABB' }}">
+                    @error('bank_name')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'رقم الحساب البنكي' : 'Bank Account Number' }}
+                    </label>
+                    <input type="text" name="bank_account_number" class="form-control @error('bank_account_number') is-invalid @enderror" 
+                           value="{{ old('bank_account_number') }}">
+                    @error('bank_account_number')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">
+                        {{ app()->getLocale() === 'ar' ? 'رقم الآيبان (IBAN)' : 'IBAN Number' }}
+                    </label>
+                    <input type="text" name="iban" class="form-control @error('iban') is-invalid @enderror" 
+                           value="{{ old('iban') }}" placeholder="{{ app()->getLocale() === 'ar' ? 'مثال: SA1234567890123456789012' : 'e.g. SA1234567890123456789012' }}" 
+                           maxlength="34" style="text-transform: uppercase;">
+                    <small class="text-muted">
+                        <i class="bi bi-info-circle me-1"></i>
+                        {{ app()->getLocale() === 'ar' ? 'رقم الآيبان يتكون من 24 رقم يبدأ بـ SA' : 'IBAN consists of 24 digits starting with SA' }}
+                    </small>
+                    @error('iban')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+            </div>
+        </div>
+
+        {{-- Job Information (Status) --}}
+        <div class="card-merp-modern mb-4">
+            <h5 class="section-title-modern mb-4">
+                <i class="bi bi-info-circle me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'حالة الموظف' : 'Employee Status' }}
+            </h5>
+
+            <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label fw-semibold required">
                         {{ app()->getLocale() === 'ar' ? 'الحالة' : 'Status' }}

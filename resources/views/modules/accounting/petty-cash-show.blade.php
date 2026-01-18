@@ -1,17 +1,17 @@
 @extends('layouts.accounting-module')
 
-@section('title', app()->getLocale() === 'ar' ? 'عرض إذن الصندوق الصغير' : 'Petty Cash Voucher Details')
+@section('title', app()->getLocale() === 'ar' ? 'عرض السند النقدي' : 'Cash Voucher Details')
 
 @section('content')
 <div class="row mb-4">
     <div class="col-12">
         <div class="d-flex justify-content-between align-items-center">
             <h4 class="mb-0">
-                <i class="bi bi-wallet2 me-2"></i>
-                {{ app()->getLocale() === 'ar' ? 'إذن الصندوق الصغير رقم' : 'Petty Cash Voucher #' }} {{ $voucher->voucher_number }}
+                <i class="bi bi-cash-coin me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'السند النقدي رقم' : 'Cash Voucher #' }} {{ $voucher->voucher_number }}
             </h4>
             <div>
-                @if($voucher->status === 'draft')
+                @if(in_array($voucher->status, ['draft', 'مسودة']))
                     <form action="{{ route('accounting.petty-cash.approve', $voucher->id) }}" method="POST" class="d-inline">
                         @csrf
                         <button type="submit" class="btn btn-primary">
@@ -20,7 +20,7 @@
                         </button>
                     </form>
                 @endif
-                @if($voucher->status === 'approved')
+                @if(in_array($voucher->status, ['approved', 'معتمد']))
                     <form action="{{ route('accounting.petty-cash.post', $voucher->id) }}" method="POST" class="d-inline">
                         @csrf
                         <button type="submit" class="btn btn-success">
@@ -77,7 +77,7 @@
                 
                 <div class="row mb-3">
                     <div class="col-md-6">
-                        <strong>{{ app()->getLocale() === 'ar' ? 'حساب الصندوق:' : 'Cash Account:' }}</strong>
+                        <strong>{{ app()->getLocale() === 'ar' ? 'حساب الخزينة النقدية:' : 'Cash Account:' }}</strong>
                         <p>{{ $voucher->cashAccount->code }} - {{ app()->getLocale() === 'ar' ? $voucher->cashAccount->name_ar : $voucher->cashAccount->name_en }}</p>
                     </div>
                     @if($voucher->expenseAccount)
@@ -125,14 +125,16 @@
                 <div class="mb-3">
                     <strong>{{ app()->getLocale() === 'ar' ? 'الحالة:' : 'Status:' }}</strong>
                     <div class="mt-2">
-                        @if($voucher->status === 'posted')
+                        @if(in_array($voucher->status, ['posted', 'مراجع']))
                             <span class="badge bg-success">{{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}</span>
-                        @elseif($voucher->status === 'approved')
+                        @elseif(in_array($voucher->status, ['approved', 'معتمد']))
                             <span class="badge bg-primary">{{ app()->getLocale() === 'ar' ? 'معتمد' : 'Approved' }}</span>
-                        @elseif($voucher->status === 'draft')
+                        @elseif(in_array($voucher->status, ['draft', 'مسودة']))
                             <span class="badge bg-warning">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
-                        @else
+                        @elseif(in_array($voucher->status, ['cancelled', 'ملغى']))
                             <span class="badge bg-danger">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
+                        @else
+                            <span class="badge bg-secondary">{{ $voucher->status }}</span>
                         @endif
                     </div>
                 </div>

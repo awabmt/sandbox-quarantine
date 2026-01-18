@@ -11,7 +11,7 @@
                 {{ app()->getLocale() === 'ar' ? 'سند الصرف رقم' : 'Payment Voucher #' }} {{ $voucher->voucher_number }}
             </h4>
             <div>
-                @if($voucher->status === 'draft')
+                @if(in_array($voucher->status, ['draft', 'مسودة']))
                     <form action="{{ route('accounting.payment-voucher.approve', $voucher->id) }}" method="POST" class="d-inline">
                         @csrf
                         <button type="submit" class="btn btn-primary">
@@ -20,7 +20,7 @@
                         </button>
                     </form>
                 @endif
-                @if($voucher->status === 'approved')
+                @if(in_array($voucher->status, ['approved', 'معتمد']))
                     <form action="{{ route('accounting.payment-voucher.post', $voucher->id) }}" method="POST" class="d-inline">
                         @csrf
                         <button type="submit" class="btn btn-success">
@@ -136,14 +136,16 @@
                 <div class="mb-3">
                     <strong>{{ app()->getLocale() === 'ar' ? 'الحالة:' : 'Status:' }}</strong>
                     <div class="mt-2">
-                        @if($voucher->status === 'posted')
+                        @if(in_array($voucher->status, ['posted', 'مراجع']))
                             <span class="badge bg-success">{{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}</span>
-                        @elseif($voucher->status === 'approved')
+                        @elseif(in_array($voucher->status, ['approved', 'معتمد']))
                             <span class="badge bg-primary">{{ app()->getLocale() === 'ar' ? 'معتمد' : 'Approved' }}</span>
-                        @elseif($voucher->status === 'draft')
+                        @elseif(in_array($voucher->status, ['draft', 'مسودة']))
                             <span class="badge bg-warning">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
-                        @else
+                        @elseif(in_array($voucher->status, ['cancelled', 'ملغى']))
                             <span class="badge bg-danger">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
+                        @else
+                            <span class="badge bg-secondary">{{ $voucher->status }}</span>
                         @endif
                     </div>
                 </div>

@@ -96,12 +96,12 @@ class Leave extends Model
     // Methods
     public function approve(User $approver): bool
     {
-        if ($this->status !== 'pending') {
+        if ($this->status !== 'قيد_المراجعة') {
             return false;
         }
 
         $this->update([
-            'status' => 'approved',
+            'status' => 'موافق',
             'approved_by' => $approver->id,
             'approved_at' => now(),
         ]);
@@ -122,7 +122,7 @@ class Leave extends Model
                     'date' => $date,
                 ],
                 [
-                    'status' => 'leave',
+                    'status' => 'إجازة',
                 ]
             );
         }
@@ -132,12 +132,12 @@ class Leave extends Model
 
     public function reject(User $approver, string $reason): bool
     {
-        if ($this->status !== 'pending') {
+        if ($this->status !== 'قيد_المراجعة') {
             return false;
         }
 
         $this->update([
-            'status' => 'rejected',
+            'status' => 'مرفوض',
             'approved_by' => $approver->id,
             'approved_at' => now(),
             'rejection_reason' => $reason,

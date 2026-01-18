@@ -730,12 +730,32 @@
         <div class="modules-container">
             @foreach($modules as $module)
                 @php
-                    $moduleRoute = 'modules.' . $module['code'];
-                    if ($module['code'] === 'hr') {
-                        $moduleRoute = 'modules.hr.index';
+                    // تحديد route لكل module
+                    $moduleRoute = null;
+                    switch($module['code']) {
+                        case 'hr':
+                            $moduleRoute = 'modules.hr.index';
+                            break;
+                        case 'accounting':
+                            $moduleRoute = 'accounting.index';
+                            break;
+                        case 'inventory':
+                            $moduleRoute = 'modules.inventory.index';
+                            break;
+                        case 'sales':
+                            $moduleRoute = 'modules.sales.index';
+                            break;
+                        case 'projects':
+                            $moduleRoute = 'modules.projects.index';
+                            break;
+                        case 'maintenance':
+                            $moduleRoute = 'modules.maintenance.index';
+                            break;
+                        default:
+                            $moduleRoute = 'modules.' . $module['code'] . '.index';
                     }
                 @endphp
-                <a href="{{ $module['subscribed'] ? route($moduleRoute) : route('subscriptions.create', ['package' => $module['code']]) }}" 
+                <a href="{{ $module['subscribed'] && $moduleRoute ? route($moduleRoute) : route('subscriptions.create', ['package' => $module['code']]) }}" 
                    class="module">
                     <div class="module-card">
                         @if($module['subscribed'])
@@ -757,6 +777,53 @@
             @endforeach
         </div>
     </div>
+
+    <!-- Alert Messages -->
+    @if(session('error'))
+    <div class="alert-container" style="position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 9999; max-width: 500px; width: 90%;">
+        <div class="alert alert-danger alert-dismissible fade show shadow-lg" role="alert" style="border-radius: 12px; border: none; padding: 20px; background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); color: white; box-shadow: 0 10px 30px rgba(220, 53, 69, 0.4);">
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <i class="bi bi-exclamation-triangle-fill" style="font-size: 1.5rem;"></i>
+                <div style="flex: 1;">
+                    <strong style="font-size: 1.1rem; display: block; margin-bottom: 5px;">{{ app()->getLocale() === 'ar' ? 'تنبيه' : 'Warning' }}</strong>
+                    <div style="font-size: 0.95rem;">{{ session('error') }}</div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert" aria-label="Close" style="opacity: 0.9;"></button>
+            </div>
+        </div>
+    </div>
+    @endif
+
+    @if(session('success'))
+    <div class="alert-container" style="position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 9999; max-width: 500px; width: 90%;">
+        <div class="alert alert-success alert-dismissible fade show shadow-lg" role="alert" style="border-radius: 12px; border: none; padding: 20px; background: linear-gradient(135deg, #28a745 0%, #218838 100%); color: white; box-shadow: 0 10px 30px rgba(40, 167, 69, 0.4);">
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <i class="bi bi-check-circle-fill" style="font-size: 1.5rem;"></i>
+                <div style="flex: 1;">
+                    <strong style="font-size: 1.1rem; display: block; margin-bottom: 5px;">{{ app()->getLocale() === 'ar' ? 'نجح' : 'Success' }}</strong>
+                    <div style="font-size: 0.95rem;">{{ session('success') }}</div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert" aria-label="Close" style="opacity: 0.9;"></button>
+            </div>
+        </div>
+    </div>
+    @endif
+
+    <!-- Bootstrap JS for Alerts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- Auto-hide alerts after 5 seconds -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const alerts = document.querySelectorAll('.alert');
+            alerts.forEach(function(alert) {
+                setTimeout(function() {
+                    const bsAlert = new bootstrap.Alert(alert);
+                    bsAlert.close();
+                }, 5000);
+            });
+        });
+    </script>
 
     <!-- MERP Loader -->
     <script src="{{ asset('js/merp-loader.js') }}"></script>

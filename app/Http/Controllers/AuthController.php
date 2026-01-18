@@ -56,7 +56,12 @@ class AuthController extends Controller
 
             $request->session()->regenerate();
 
-            return redirect()->intended(route('dashboard'));
+            // توجيه المالك إلى Dashboard، والموظفين إلى Launcher
+            if ($user->isOwner()) {
+                return redirect()->intended(route('dashboard'));
+            } else {
+                return redirect()->intended(route('launcher'));
+            }
         }
 
         return back()->withErrors([
@@ -123,8 +128,8 @@ class AuthController extends Controller
         // تسجيل الدخول تلقائياً
         Auth::login($user);
 
-        // توجيه إلى Launcher بدلاً من Dashboard
-        return redirect()->route('launcher')
+        // عند التسجيل، المستخدم يكون owner دائماً، فيذهب إلى Dashboard
+        return redirect()->route('dashboard')
             ->with('success', 'تم إنشاء حسابك بنجاح! كود شركتك هو: ' . $companyCode)
             ->with('company_code', $companyCode);
     }

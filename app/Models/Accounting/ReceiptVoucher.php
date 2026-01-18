@@ -82,23 +82,32 @@ class ReceiptVoucher extends Model
     // Scopes
     public function scopeDraft($query)
     {
-        return $query->where('status', 'draft');
+        return $query->where(function($q) {
+            $q->where('status', 'draft')
+              ->orWhere('status', 'مسودة');
+        });
     }
 
     public function scopeApproved($query)
     {
-        return $query->where('status', 'approved');
+        return $query->where(function($q) {
+            $q->where('status', 'approved')
+              ->orWhere('status', 'معتمد');
+        });
     }
 
     public function scopePosted($query)
     {
-        return $query->where('status', 'posted');
+        return $query->where(function($q) {
+            $q->where('status', 'posted')
+              ->orWhere('status', 'مراجع');
+        });
     }
 
     // Methods
     public function approve(User $user): bool
     {
-        if ($this->status !== 'draft') {
+        if (!in_array($this->status, ['draft', 'مسودة'])) {
             return false;
         }
 
@@ -108,10 +117,34 @@ class ReceiptVoucher extends Model
         return $this->save();
     }
 
-    public function post(User $user): bool
+    /**
+     * ترحيل سند القبض
+     * @param User $user
+     * @return array ['success' => bool, 'message' => string]
+     */
+    public function post(User $user): array
     {
-        if ($this->status !== 'approved') {
-            return false;
+        if (!in_array($this->status, ['approved', 'معتمد'])) {
+            return [
+                'success' => false,
+                'message' => app()->getLocale() === 'ar' ? 'يجب اعتماد السند أولاً' : 'Voucher must be approved first'
+            ];
+        }
+
+        // التحقق من الأرصدة السالبة
+        $debitAccount = Account::find($this->debit_account_id);
+        $creditAccount = Account::find($this->credit_account_id);
+
+        // فحص الحساب المدين
+        $debitCheck = $debitAccount->canAcceptTransaction($this->amount, 0);
+        if (!$debitCheck['allowed']) {
+            return ['success' => false, 'message' => $debitCheck['message']];
+        }
+
+        // فحص الحساب الدائن
+        $creditCheck = $creditAccount->canAcceptTransaction(0, $this->amount);
+        if (!$creditCheck['allowed']) {
+            return ['success' => false, 'message' => $creditCheck['message']];
         }
 
         // Create journal entry
@@ -123,7 +156,7 @@ class ReceiptVoucher extends Model
             'description' => $this->description ?? 'Receipt Voucher',
             'total_debit' => $this->amount,
             'total_credit' => $this->amount,
-            'status' => 'posted',
+            'status' => 'مراجع',
             'created_by' => $user->id,
             'posted_by' => $user->id,
             'posted_at' => now(),
@@ -150,7 +183,9 @@ class ReceiptVoucher extends Model
         $this->posted_by = $user->id;
         $this->posted_at = now();
         $this->journal_entry_id = $entry->id;
-        return $this->save();
+        $this->save();
+
+        return ['success' => true, 'message' => ''];
     }
 }
 

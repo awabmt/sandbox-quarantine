@@ -14,10 +14,12 @@ class RouteServiceProvider extends ServiceProvider
      * The path to your application's "home" route.
      *
      * Typically, users are redirected here after authentication.
+     * Note: This is used for authenticated redirects. 
+     * Owners go to /dashboard, employees go to /launcher
      *
      * @var string
      */
-    public const HOME = '/home';
+    public const HOME = '/launcher';
 
     /**
      * Define your route model bindings, pattern filters, and other route configuration.

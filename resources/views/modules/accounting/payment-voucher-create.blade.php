@@ -34,7 +34,16 @@
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">{{ app()->getLocale() === 'ar' ? 'الحساب المدين (الصندوق/البنك)' : 'Debit Account (Cash/Bank)' }} <span class="text-danger">*</span></label>
-                            <select name="debit_account_id" class="form-select @error('debit_account_id') is-invalid @enderror" required>
+                            @if($cashAccounts->isEmpty())
+                                <div class="alert alert-warning mb-2">
+                                    <i class="bi bi-exclamation-triangle me-2"></i>
+                                    {{ app()->getLocale() === 'ar' ? 'لا توجد حسابات صندوق أو بنك متاحة. يرجى إضافة حسابات من' : 'No cash or bank accounts available. Please add accounts from' }}
+                                    <a href="{{ route('accounting.chart-of-accounts') }}" class="alert-link">
+                                        {{ app()->getLocale() === 'ar' ? 'دليل الحسابات' : 'Chart of Accounts' }}
+                                    </a>
+                                </div>
+                            @endif
+                            <select name="debit_account_id" class="form-select @error('debit_account_id') is-invalid @enderror" {{ $cashAccounts->isEmpty() ? 'disabled' : 'required' }}>
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                 @foreach($cashAccounts as $account)
                                     <option value="{{ $account->id }}" {{ old('debit_account_id') == $account->id ? 'selected' : '' }}>
@@ -48,7 +57,16 @@
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label">{{ app()->getLocale() === 'ar' ? 'الحساب الدائن (المصروف)' : 'Credit Account (Expense)' }} <span class="text-danger">*</span></label>
-                            <select name="credit_account_id" class="form-select @error('credit_account_id') is-invalid @enderror" required>
+                            @if($expenseAccounts->isEmpty())
+                                <div class="alert alert-warning mb-2">
+                                    <i class="bi bi-exclamation-triangle me-2"></i>
+                                    {{ app()->getLocale() === 'ar' ? 'لا توجد حسابات مصروفات متاحة. يرجى إضافة حسابات من' : 'No expense accounts available. Please add accounts from' }}
+                                    <a href="{{ route('accounting.chart-of-accounts') }}" class="alert-link">
+                                        {{ app()->getLocale() === 'ar' ? 'دليل الحسابات' : 'Chart of Accounts' }}
+                                    </a>
+                                </div>
+                            @endif
+                            <select name="credit_account_id" class="form-select @error('credit_account_id') is-invalid @enderror" {{ $expenseAccounts->isEmpty() ? 'disabled' : 'required' }}>
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                 @foreach($expenseAccounts as $account)
                                     <option value="{{ $account->id }}" {{ old('credit_account_id') == $account->id ? 'selected' : '' }}>

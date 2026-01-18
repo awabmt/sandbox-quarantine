@@ -14,7 +14,11 @@
                     {{ app()->getLocale() === 'ar' ? 'تفاصيل القيد اليومي' : 'Journal Entry Details' }}
                 </h5>
                 <div class="d-flex gap-2">
-                    @if($entry->status === 'draft')
+                    @if(in_array($entry->status, ['مسودة', 'draft']))
+                        <a href="{{ route('accounting.journal-entry.edit', $entry->id) }}" class="btn btn-warning">
+                            <i class="bi bi-pencil"></i>
+                            {{ app()->getLocale() === 'ar' ? 'تعديل' : 'Edit' }}
+                        </a>
                         <form action="{{ route('accounting.journal-entry.post', $entry->id) }}" method="POST" style="display: inline;">
                             @csrf
                             <button type="submit" class="btn btn-success">
@@ -22,15 +26,25 @@
                                 {{ app()->getLocale() === 'ar' ? 'ترحيل القيد' : 'Post Entry' }}
                             </button>
                         </form>
-                    @elseif($entry->status === 'posted')
-                        <form action="{{ route('accounting.journal-entry.unpost', $entry->id) }}" method="POST" style="display: inline;">
+                    @elseif(in_array($entry->status, ['مراجع', 'posted']))
+                        @if(!$entry->reversingEntries()->exists())
+                        <form action="{{ route('accounting.journal-entry.reverse', $entry->id) }}" method="POST" style="display: inline;">
                             @csrf
-                            <button type="submit" class="btn btn-warning" onclick="return confirm('{{ app()->getLocale() === 'ar' ? 'هل أنت متأكد من إلغاء ترحيل هذا القيد؟' : 'Are you sure you want to unpost this entry?' }}')">
-                                <i class="bi bi-x-circle"></i>
-                                {{ app()->getLocale() === 'ar' ? 'إلغاء الترحيل' : 'Unpost Entry' }}
+                            <button type="submit" class="btn btn-warning" onclick="return confirm('{{ app()->getLocale() === 'ar' ? 'هل أنت متأكد من عكس هذا القيد؟ سيتم إنشاء قيد عكسي جديد.' : 'Are you sure you want to reverse this entry? A reversal entry will be created.' }}')">
+                                <i class="bi bi-arrow-counterclockwise"></i>
+                                {{ app()->getLocale() === 'ar' ? 'عكس القيد' : 'Reverse Entry' }}
                             </button>
                         </form>
+                        @else
+                        <span class="badge bg-info">
+                            {{ app()->getLocale() === 'ar' ? 'تم عكسه' : 'Reversed' }}
+                        </span>
+                        @endif
                     @endif
+                    <a href="{{ route('accounting.journal-entry.print', $entry->id) }}" target="_blank" class="btn btn-primary">
+                        <i class="bi bi-printer"></i>
+                        {{ app()->getLocale() === 'ar' ? 'طباعة' : 'Print' }}
+                    </a>
                     <a href="{{ route('accounting.journal-entries') }}" class="btn btn-secondary">
                         {{ app()->getLocale() === 'ar' ? 'العودة' : 'Back' }}
                     </a>
@@ -49,12 +63,14 @@
                     <div class="col-md-3">
                         <strong>{{ app()->getLocale() === 'ar' ? 'الحالة:' : 'Status:' }}</strong>
                         <p>
-                            @if($entry->status === 'posted')
+                            @if(in_array($entry->status, ['مراجع', 'posted']))
                                 <span class="badge bg-success">{{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}</span>
-                            @elseif($entry->status === 'draft')
+                            @elseif(in_array($entry->status, ['مسودة', 'draft']))
                                 <span class="badge bg-warning">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
-                            @else
+                            @elseif(in_array($entry->status, ['ملغى', 'cancelled']))
                                 <span class="badge bg-danger">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
+                            @else
+                                <span class="badge bg-secondary">{{ $entry->status }}</span>
                             @endif
                         </p>
                     </div>

@@ -108,7 +108,7 @@ class EmploymentContract extends Model
     // Scopes
     public function scopeActive($query)
     {
-        return $query->where('status', 'active');
+        return $query->where('status', 'نشط');
     }
 
     public function scopeExpiringSoon($query, int $days = 30)
@@ -121,21 +121,21 @@ class EmploymentContract extends Model
     // Methods
     public function isActive(): bool
     {
-        return $this->status === 'active' &&
+        return $this->status === 'نشط' &&
                $this->start_date->isPast() &&
                ($this->end_date === null || $this->end_date->isFuture());
     }
 
     public function activate(): bool
     {
-        if ($this->status !== 'draft') {
+        if ($this->status !== 'مسودة') {
             return false;
         }
 
-        $this->update(['status' => 'active']);
+        $this->update(['status' => 'نشط']);
         
         // Update employee status
-        $this->employee->update(['employment_status' => 'probation']);
+        $this->employee->update(['employment_status' => 'تجريبي']);
 
         return true;
     }

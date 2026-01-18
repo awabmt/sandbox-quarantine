@@ -473,6 +473,108 @@
             font-weight: 600;
         }
 
+        .user-profile .dropdown-arrow {
+            color: #64748b;
+            font-size: 0.75rem;
+            transition: transform 0.3s ease;
+        }
+
+        .user-profile[aria-expanded="true"] .dropdown-arrow {
+            transform: rotate(180deg);
+        }
+
+        .user-dropdown-menu {
+            border: none;
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15);
+            padding: 10px;
+            min-width: 220px;
+            margin-top: 10px !important;
+            background: white;
+            animation: dropdownFadeIn 0.2s ease-out;
+        }
+
+        @keyframes dropdownFadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .user-dropdown-menu .dropdown-item {
+            border-radius: 10px;
+            padding: 12px 16px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: #1e3a5f;
+            transition: all 0.2s ease;
+        }
+
+        .user-dropdown-menu .dropdown-item:hover {
+            background: linear-gradient(135deg, rgba(0, 168, 156, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%);
+            color: #00A89C;
+        }
+
+        .user-dropdown-menu .dropdown-item i {
+            font-size: 1.1rem;
+            width: 24px;
+            text-align: center;
+        }
+
+        .user-dropdown-menu .dropdown-item.text-danger:hover {
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+        }
+
+        .user-dropdown-menu .dropdown-divider {
+            margin: 8px 0;
+            border-color: rgba(30, 58, 95, 0.1);
+        }
+
+        /* Language Switcher */
+        .lang-switcher {
+            display: inline-flex;
+            background: rgba(30, 58, 95, 0.08);
+            border-radius: 50px;
+            padding: 4px;
+            gap: 4px;
+        }
+
+        .lang-btn {
+            padding: 8px 16px;
+            border-radius: 50px;
+            color: #64748b;
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 0.85rem;
+            transition: all 0.3s ease;
+            border: none;
+            background: transparent;
+        }
+
+        .lang-btn:hover {
+            color: #1e3a5f;
+            background: rgba(255, 255, 255, 0.5);
+        }
+
+        .lang-btn.active {
+            background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%);
+            color: white;
+            box-shadow: 0 2px 8px rgba(0, 168, 156, 0.3);
+        }
+
+        .lang-btn.active:hover {
+            color: white;
+            transform: scale(1.02);
+        }
+
         /* Card Styles */
         .card-merp-modern {
             background: white;
@@ -868,6 +970,12 @@
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'المعاملات' : 'Transactions' }}</div>
                     <div class="menu-item">
+                        <a href="{{ route('accounting.sales-invoices') }}" class="menu-link {{ request()->routeIs('accounting.sales-invoice*') ? 'active' : '' }}">
+                            <i class="bi bi-receipt"></i>
+                            <span>{{ app()->getLocale() === 'ar' ? 'فواتير المبيعات' : 'Sales Invoices' }}</span>
+                        </a>
+                    </div>
+                    <div class="menu-item">
                         <a href="{{ route('accounting.journal-entries') }}" class="menu-link {{ request()->routeIs('accounting.journal-entries*') ? 'active' : '' }}">
                             <i class="bi bi-journal-text"></i>
                             <span>{{ app()->getLocale() === 'ar' ? 'القيود اليومية' : 'Journal Entries' }}</span>
@@ -888,7 +996,7 @@
                     <div class="menu-item">
                         <a href="{{ route('accounting.petty-cash') }}" class="menu-link {{ request()->routeIs('accounting.petty-cash*') ? 'active' : '' }}">
                             <i class="bi bi-wallet2"></i>
-                            <span>{{ app()->getLocale() === 'ar' ? 'الصندوق الصغير' : 'Petty Cash' }}</span>
+                            <span>{{ app()->getLocale() === 'ar' ? 'صندوق النقدية ' : 'Petty Cash' }}</span>
                         </a>
                     </div>
                     <div class="menu-item">
@@ -906,12 +1014,6 @@
                         <a href="{{ route('accounting.general-ledger') }}" class="menu-link {{ request()->routeIs('accounting.general-ledger') ? 'active' : '' }}">
                             <i class="bi bi-book-fill"></i>
                             <span>{{ app()->getLocale() === 'ar' ? 'دفتر الأستاذ' : 'General Ledger' }}</span>
-                        </a>
-                    </div>
-                    <div class="menu-item">
-                        <a href="{{ route('accounting.trial-balance') }}" class="menu-link {{ request()->routeIs('accounting.trial-balance') ? 'active' : '' }}">
-                            <i class="bi bi-clipboard-check"></i>
-                            <span>{{ app()->getLocale() === 'ar' ? 'ميزان المراجعة' : 'Trial Balance' }}</span>
                         </a>
                     </div>
                     <div class="menu-item">
@@ -948,17 +1050,43 @@
                 <h1 class="page-title">@yield('title', 'لوحة التحكم')</h1>
                 
                 <div class="topbar-actions">
-                    <a href="{{ route('dashboard') }}" class="btn btn-outline-secondary btn-sm">
-                        <i class="bi bi-arrow-{{ app()->getLocale() === 'ar' ? 'right' : 'left' }}"></i>
-                        {{ app()->getLocale() === 'ar' ? 'لوحة التحكم الرئيسية' : 'Main Dashboard' }}
-                    </a>
+                    <!-- Language Switcher -->
+                    <div class="lang-switcher">
+                        <a href="{{ route('locale.switch', 'ar') }}" class="lang-btn {{ app()->getLocale() === 'ar' ? 'active' : '' }}">
+                            عربي
+                        </a>
+                        <a href="{{ route('locale.switch', 'en') }}" class="lang-btn {{ app()->getLocale() === 'en' ? 'active' : '' }}">
+                            EN
+                        </a>
+                    </div>
 
-                    <div class="user-profile">
-                        <div class="user-info">
-                            <p class="user-name">{{ auth()->user()->name ?? '' }}</p>
-                            <p class="user-role">{{ app()->getLocale() === 'ar' ? 'محاسب' : 'Accountant' }}</p>
+                    <div class="dropdown">
+                        <div class="user-profile" data-bs-toggle="dropdown" aria-expanded="false" id="userDropdown">
+                            <div class="user-info">
+                                <p class="user-name">{{ auth()->user()->name ?? '' }}</p>
+                                <p class="user-role">{{ app()->getLocale() === 'ar' ? 'محاسب' : 'Accountant' }}</p>
+                            </div>
+                            <div class="user-avatar">{{ substr(auth()->user()->name ?? 'A', 0, 1) }}</div>
+                            <i class="bi bi-chevron-down dropdown-arrow"></i>
                         </div>
-                        <div class="user-avatar">{{ substr(auth()->user()->name ?? 'A', 0, 1) }}</div>
+                        <ul class="dropdown-menu dropdown-menu-{{ app()->getLocale() === 'ar' ? 'start' : 'end' }} user-dropdown-menu" aria-labelledby="userDropdown">
+                            <li>
+                                <a class="dropdown-item" href="{{ route('home') }}">
+                                    <i class="bi bi-grid-3x3-gap-fill"></i>
+                                    {{ app()->getLocale() === 'ar' ? 'لوحة البرامج' : 'Programs Dashboard' }}
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <form action="{{ route('logout') }}" method="POST" class="d-inline w-100">
+                                    @csrf
+                                    <button type="submit" class="dropdown-item text-danger">
+                                        <i class="bi bi-box-arrow-{{ app()->getLocale() === 'ar' ? 'left' : 'right' }}"></i>
+                                        {{ app()->getLocale() === 'ar' ? 'تسجيل الخروج' : 'Logout' }}
+                                    </button>
+                                </form>
+                            </li>
+                        </ul>
                     </div>
                 </div>
             </div>

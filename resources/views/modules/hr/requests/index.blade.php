@@ -108,7 +108,7 @@
                         </div>
                         @endif
 
-                        @if(!$employee && $leave->status === 'pending')
+                        @if($isHRManager && $leave->status === 'pending')
                         <div class="d-flex gap-2">
                             <form action="{{ route('modules.hr.leaves.approve', $leave->id) }}" method="POST" class="flex-grow-1">
                                 @csrf
@@ -195,7 +195,21 @@
                             <strong>{{ $request->request_date->format('Y-m-d') }}</strong>
                         </div>
 
-                        @if(!$employee && $request->status === 'pending')
+                        @if($isHRManager && $request->status === 'pending')
+                        <div class="d-flex gap-2">
+                            <form action="{{ route('modules.hr.muqeem.approve', $request->id) }}" method="POST" class="flex-grow-1">
+                                @csrf
+                                <button type="submit" class="btn btn-sm w-100" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; border: none; font-weight: 600; box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);">
+                                    <i class="bi bi-check-circle me-1"></i>
+                                    {{ app()->getLocale() === 'ar' ? 'موافقة' : 'Approve' }}
+                                </button>
+                            </form>
+                            <button type="button" class="btn btn-sm flex-grow-1" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white; border: none; font-weight: 600; box-shadow: 0 2px 8px rgba(239, 68, 68, 0.3);" data-bs-toggle="modal" data-bs-target="#rejectMuqeemModal{{ $request->id }}">
+                                <i class="bi bi-x-circle me-1"></i>
+                                {{ app()->getLocale() === 'ar' ? 'رفض' : 'Reject' }}
+                            </button>
+                        </div>
+                        @elseif($employee && $request->status === 'pending')
                         <div class="d-flex gap-2">
                             <a href="{{ route('modules.hr.muqeem.edit', $request->id) }}" class="btn btn-sm flex-grow-1" style="background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: white; border: none; font-weight: 600; box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);">
                                 <i class="bi bi-eye me-1"></i>
@@ -218,6 +232,84 @@
             </div>
         </div>
     </div>
+
+    {{-- Reject Leave Modals --}}
+    @foreach($leaves as $leave)
+        @if($isHRManager && $leave->status === 'pending')
+        <div class="modal fade" id="rejectModal{{ $leave->id }}" tabindex="-1" aria-labelledby="rejectModalLabel{{ $leave->id }}" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="rejectModalLabel{{ $leave->id }}">
+                            {{ app()->getLocale() === 'ar' ? 'رفض طلب الإجازة' : 'Reject Leave Request' }}
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form action="{{ route('modules.hr.leaves.reject', $leave->id) }}" method="POST">
+                        @csrf
+                        <div class="modal-body">
+                            <div class="mb-3">
+                                <label for="rejection_reason{{ $leave->id }}" class="form-label required">
+                                    {{ app()->getLocale() === 'ar' ? 'سبب الرفض' : 'Rejection Reason' }}
+                                </label>
+                                <textarea name="rejection_reason" id="rejection_reason{{ $leave->id }}" 
+                                          class="form-control" rows="4" required 
+                                          placeholder="{{ app()->getLocale() === 'ar' ? 'أدخل سبب رفض الطلب...' : 'Enter rejection reason...' }}"></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                                {{ app()->getLocale() === 'ar' ? 'إلغاء' : 'Cancel' }}
+                            </button>
+                            <button type="submit" class="btn" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white; border: none; font-weight: 600;">
+                                {{ app()->getLocale() === 'ar' ? 'رفض الطلب' : 'Reject Request' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        @endif
+    @endforeach
+
+    {{-- Reject Muqeem Modals --}}
+    @foreach($muqeemRequests as $request)
+        @if($isHRManager && $request->status === 'pending')
+        <div class="modal fade" id="rejectMuqeemModal{{ $request->id }}" tabindex="-1" aria-labelledby="rejectMuqeemModalLabel{{ $request->id }}" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="rejectMuqeemModalLabel{{ $request->id }}">
+                            {{ app()->getLocale() === 'ar' ? 'رفض طلب مقيم' : 'Reject Muqeem Request' }}
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form action="{{ route('modules.hr.muqeem.reject', $request->id) }}" method="POST">
+                        @csrf
+                        <div class="modal-body">
+                            <div class="mb-3">
+                                <label for="rejection_reason_muqeem{{ $request->id }}" class="form-label required">
+                                    {{ app()->getLocale() === 'ar' ? 'سبب الرفض' : 'Rejection Reason' }}
+                                </label>
+                                <textarea name="rejection_reason" id="rejection_reason_muqeem{{ $request->id }}" 
+                                          class="form-control" rows="4" required 
+                                          placeholder="{{ app()->getLocale() === 'ar' ? 'أدخل سبب رفض الطلب...' : 'Enter rejection reason...' }}"></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                                {{ app()->getLocale() === 'ar' ? 'إلغاء' : 'Cancel' }}
+                            </button>
+                            <button type="submit" class="btn" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white; border: none; font-weight: 600;">
+                                {{ app()->getLocale() === 'ar' ? 'رفض الطلب' : 'Reject Request' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        @endif
+    @endforeach
 </div>
 @endsection
 

@@ -134,7 +134,7 @@ class Employee extends Model
     public function activeContract(): HasOne
     {
         return $this->hasOne(EmploymentContract::class)
-                    ->where('status', 'active')
+                    ->where('status', 'نشط')
                     ->latest();
     }
 
@@ -167,7 +167,7 @@ class Employee extends Model
     public function scopeActive($query)
     {
         return $query->where('is_active', true)
-                    ->whereIn('employment_status', ['active', 'probation']);
+                    ->whereIn('employment_status', ['نشط', 'تجريبي']);
     }
 
     public function scopeDepartment($query, $departmentId)
@@ -183,7 +183,7 @@ class Employee extends Model
     // Methods
     public function isOnProbation(): bool
     {
-        return $this->employment_status === 'probation' &&
+        return $this->employment_status === 'تجريبي' &&
                $this->probation_end_date &&
                $this->probation_end_date->isFuture();
     }

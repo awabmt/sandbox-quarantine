@@ -433,10 +433,79 @@
             border-radius: 50px;
             cursor: pointer;
             transition: all 0.3s ease;
+            position: relative;
         }
 
         .user-profile:hover {
             background: linear-gradient(135deg, rgba(0, 168, 156, 0.2) 0%, rgba(59, 130, 246, 0.2) 100%);
+        }
+
+        .user-profile-dropdown {
+            position: absolute;
+            top: calc(100% + 10px);
+            {{ app()->getLocale() === 'ar' ? 'left' : 'right' }}: 0;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+            min-width: 220px;
+            padding: 8px;
+            z-index: 1000;
+            display: none;
+            border: 1px solid rgba(0, 0, 0, 0.05);
+        }
+
+        .user-profile-dropdown.show {
+            display: block;
+            animation: fadeInDown 0.3s ease-out;
+        }
+
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .dropdown-item-profile {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 16px;
+            color: #1e3a5f;
+            text-decoration: none;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+            font-weight: 600;
+            font-size: 0.95rem;
+        }
+
+        .dropdown-item-profile:hover {
+            background: linear-gradient(135deg, rgba(0, 168, 156, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%);
+            color: #00A89C;
+        }
+
+        .dropdown-item-profile i {
+            width: 20px;
+            font-size: 1.1rem;
+        }
+
+        .dropdown-item-profile.danger {
+            color: #ef4444;
+        }
+
+        .dropdown-item-profile.danger:hover {
+            background: rgba(239, 68, 68, 0.1);
+            color: #dc2626;
+        }
+
+        .dropdown-divider-profile {
+            height: 1px;
+            background: #e2e8f0;
+            margin: 8px 0;
         }
 
         .user-avatar {
@@ -517,6 +586,39 @@
             color: #3B82F6;
         }
 
+        /* Language Switcher */
+        .lang-switcher {
+            display: flex;
+            background: linear-gradient(135deg, rgba(0, 168, 156, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%);
+            border-radius: 50px;
+            padding: 4px;
+            gap: 4px;
+        }
+
+        .lang-btn {
+            padding: 6px 14px;
+            border-radius: 50px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-decoration: none;
+            color: #64748b;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .lang-btn:hover {
+            color: #00A89C;
+            background: rgba(255, 255, 255, 0.5);
+        }
+
+        .lang-btn.active {
+            background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%);
+            color: white;
+            box-shadow: 0 2px 8px rgba(0, 168, 156, 0.3);
+        }
+
         @media (max-width: 768px) {
             .hr-sidebar {
                 transform: translateX(-100%);
@@ -538,7 +640,10 @@
 <body>
     <div class="hr-layout">
         <!-- Sidebar -->
-        <aside class="hr-sidebar">
+        <aside class="hr-sidebar" id="hrSidebar">
+            <button class="sidebar-toggle" id="hrSidebarToggle" type="button">
+                <i class="bi bi-chevron-{{ app()->getLocale() === 'ar' ? 'right' : 'left' }}"></i>
+            </button>
             <div class="sidebar-brand">
                 <a href="{{ route('home') }}" class="brand-logo-container" style="text-decoration: none;">
                     @include('components.merp-logo', ['size' => 'default', 'variant' => 'inverted'])
@@ -552,12 +657,24 @@
                 @php
                     $tenant = app('tenant');
                     $user = auth()->user();
-                    $isEmployee = \App\Models\HR\Employee::where('tenant_id', $tenant->id)
-                        ->where('user_id', $user->id)
-                        ->exists();
+                    
+                    // التحقق من أن المستخدم موظف عادي (بدون user_id) وليس مدير موارد بشرية
+                    $employee = \App\Models\HR\Employee::where('tenant_id', $tenant->id)
+                        ->where(function($q) use ($user) {
+                            $q->where('user_id', $user->id)
+                              ->orWhere('email', $user->email);
+                        })
+                        ->first();
+                    
+                    // الموظف العادي = موظف بدون user_id مرتبط
+                    // مدير الموارد البشرية = موظف له user_id مرتبط (يجب أن يرى كل شيء)
+                    $isRegularEmployee = $employee && !$employee->user_id;
+                    
+                    // المالك والمدير ومدير الموارد البشرية يروا كل شيء
+                    $isHRManager = $user->isOwner() || $user->isAdmin() || ($employee && $employee->user_id);
                 @endphp
                 
-                @if(!$isEmployee)
+                @if($isHRManager)
                 <!-- الرئيسية -->
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'الرئيسية' : 'Main' }}</div>
@@ -570,7 +687,7 @@
                 </div>
                 @endif
 
-                @if(!$isEmployee)
+                @if($isHRManager)
                 <!-- إدارة الموظفين -->
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'إدارة الموظفين' : 'Employee Management' }}</div>
@@ -624,7 +741,7 @@
                             <i class="bi bi-chevron-down menu-toggle"></i>
                         </a>
                         <div class="collapse submenu {{ $attendanceActive ? 'show' : '' }}" id="attendanceMenu">
-                            @if($isEmployee)
+                            @if($isRegularEmployee)
                                 <a href="{{ route('modules.hr.attendance') }}" class="submenu-link {{ request()->routeIs('modules.hr.attendance') ? 'active' : '' }}">{{ app()->getLocale() === 'ar' ? 'سجل الحضور والانصراف' : 'My Attendance Record' }}</a>
                             @else
                                 <a href="{{ route('modules.hr.attendance') }}" class="submenu-link {{ request()->routeIs('modules.hr.attendance') && !request()->routeIs('modules.hr.attendance.*') ? 'active' : '' }}">{{ app()->getLocale() === 'ar' ? 'الحضور اليومي' : 'Daily Attendance' }}</a>
@@ -636,7 +753,7 @@
                         </div>
                     </div>
 
-                    @if(!$isEmployee)
+                    @if($isHRManager)
                     <div class="menu-item">
                         @php $leavesActive = request()->routeIs('modules.hr.leaves*'); @endphp
                         <a href="#leavesMenu" class="menu-link {{ $leavesActive ? '' : 'collapsed' }}" data-bs-toggle="collapse" aria-expanded="{{ $leavesActive ? 'true' : 'false' }}">
@@ -668,7 +785,7 @@
                     @endif
                 </div>
 
-                @if(!$isEmployee)
+                @if($isHRManager)
                 <!-- الرواتب والمزايا -->
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'الرواتب والمزايا' : 'Payroll & Benefits' }}</div>
@@ -715,7 +832,7 @@
                         </a>
                         <div class="collapse submenu {{ $muqeemActive ? 'show' : '' }}" id="muqeemMenu">
                             <a href="{{ route('modules.hr.muqeem') }}" class="submenu-link {{ request()->routeIs('modules.hr.muqeem') && !request()->routeIs('modules.hr.muqeem.*') ? 'active' : '' }}">{{ app()->getLocale() === 'ar' ? 'نظرة عامة' : 'Overview' }}</a>
-                            @if(!$isEmployee)
+                            @if($isHRManager)
                             <a href="{{ route('modules.hr.muqeem.manage') }}" class="submenu-link {{ request()->routeIs('modules.hr.muqeem.manage') ? 'active' : '' }}" style="background: rgba(59, 130, 246, 0.1); font-weight: 700;">
                                 <i class="bi bi-gear me-1"></i>
                                 {{ app()->getLocale() === 'ar' ? 'إدارة مقيم' : 'Manage Muqeem' }}
@@ -747,7 +864,7 @@
                         </a>
                     </div>
 
-                    @if(!$isEmployee)
+                    @if($isHRManager)
                     <div class="menu-item">
                         <a href="{{ route('modules.hr.reports') }}" class="menu-link {{ request()->routeIs('modules.hr.reports*') ? 'active' : '' }}">
                             <i class="bi bi-file-earmark-bar-graph"></i>
@@ -757,7 +874,7 @@
                     @endif
                 </div>
 
-                @if($isEmployee)
+                @if($isRegularEmployee)
                 <!-- الملف الشخصي -->
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'الملف الشخصي' : 'Profile' }}</div>
@@ -792,16 +909,42 @@
                 <h1 class="page-title">@yield('title', 'لوحة التحكم')</h1>
                 
                 <div class="topbar-actions">
+                    <!-- Language Switcher -->
+                    <div class="lang-switcher">
+                        <a href="{{ route('locale.switch', 'ar') }}" class="lang-btn {{ app()->getLocale() === 'ar' ? 'active' : '' }}">
+                            عربي
+                        </a>
+                        <a href="{{ route('locale.switch', 'en') }}" class="lang-btn {{ app()->getLocale() === 'en' ? 'active' : '' }}">
+                            EN
+                        </a>
+                    </div>
+                    
                     <button class="btn btn-merp-outline btn-sm">
                         <i class="bi bi-bell"></i>
                     </button>
 
-                    <div class="user-profile">
+                    <div class="user-profile" id="userProfileDropdown" style="position: relative;">
                         <div class="user-info">
                             <p class="user-name">{{ auth()->user()->name ?? 'أواب محمد' }}</p>
                             <p class="user-role">{{ app()->getLocale() === 'ar' ? 'مدير الموارد البشرية' : 'HR Manager' }}</p>
                         </div>
-                        <div class="user-avatar">أ</div>
+                        <div class="user-avatar">{{ strtoupper(substr(auth()->user()->name ?? 'أ', 0, 1)) }}</div>
+                        
+                        <!-- Dropdown Menu -->
+                        <div class="user-profile-dropdown" id="profileDropdownMenu">
+                            <a href="{{ route('launcher') }}" class="dropdown-item-profile">
+                                <i class="bi bi-grid-3x3-gap"></i>
+                                <span>{{ app()->getLocale() === 'ar' ? 'واجهة البرامج' : 'Launcher' }}</span>
+                            </a>
+                            <div class="dropdown-divider-profile"></div>
+                            <form action="{{ route('logout') }}" method="POST" style="margin: 0;">
+                                @csrf
+                                <button type="submit" class="dropdown-item-profile danger w-100" style="border: none; background: none; text-align: {{ app()->getLocale() === 'ar' ? 'right' : 'left' }};">
+                                    <i class="bi bi-box-arrow-right"></i>
+                                    <span>{{ app()->getLocale() === 'ar' ? 'تسجيل الخروج' : 'Logout' }}</span>
+                                </button>
+                            </form>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -982,6 +1125,24 @@
                         } else {
                             mainContent.style.margin{{ app()->getLocale() === 'ar' ? 'Right' : 'Left' }} = '280px';
                         }
+                    }
+                });
+            }
+
+            // User Profile Dropdown
+            const userProfile = document.getElementById('userProfileDropdown');
+            const profileDropdown = document.getElementById('profileDropdownMenu');
+            
+            if (userProfile && profileDropdown) {
+                userProfile.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    profileDropdown.classList.toggle('show');
+                });
+
+                // Close dropdown when clicking outside
+                document.addEventListener('click', function(e) {
+                    if (!userProfile.contains(e.target)) {
+                        profileDropdown.classList.remove('show');
                     }
                 });
             }

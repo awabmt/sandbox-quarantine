@@ -54,20 +54,36 @@
                                     @endif
                                 </td>
                                 <td>
-                                    @if($voucher->status === 'posted')
+                                    @if(in_array($voucher->status, ['posted', 'مراجع']))
                                         <span class="badge bg-success">{{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}</span>
-                                    @elseif($voucher->status === 'approved')
+                                    @elseif(in_array($voucher->status, ['approved', 'معتمد']))
                                         <span class="badge bg-primary">{{ app()->getLocale() === 'ar' ? 'معتمد' : 'Approved' }}</span>
-                                    @elseif($voucher->status === 'draft')
+                                    @elseif(in_array($voucher->status, ['draft', 'مسودة']))
                                         <span class="badge bg-warning">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
-                                    @else
+                                    @elseif(in_array($voucher->status, ['cancelled', 'ملغى']))
                                         <span class="badge bg-danger">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
+                                    @else
+                                        <span class="badge bg-secondary">{{ $voucher->status }}</span>
                                     @endif
                                 </td>
                                 <td>
-                                    <a href="{{ route('accounting.receipt-voucher.show', $voucher->id) }}" class="btn btn-sm btn-outline-primary">
-                                        <i class="bi bi-eye"></i>
-                                    </a>
+                                    <div class="btn-group">
+                                        <a href="{{ route('accounting.receipt-voucher.show', $voucher->id) }}" class="btn btn-sm btn-outline-primary" title="{{ app()->getLocale() === 'ar' ? 'عرض' : 'View' }}">
+                                            <i class="bi bi-eye"></i>
+                                        </a>
+                                        @if(in_array($voucher->status, ['draft', 'مسودة']))
+                                        <a href="{{ route('accounting.receipt-voucher.edit', $voucher->id) }}" class="btn btn-sm btn-outline-warning" title="{{ app()->getLocale() === 'ar' ? 'تعديل' : 'Edit' }}">
+                                            <i class="bi bi-pencil"></i>
+                                        </a>
+                                        <form action="{{ route('accounting.receipt-voucher.delete', $voucher->id) }}" method="POST" class="d-inline" onsubmit="return confirm('{{ app()->getLocale() === 'ar' ? 'هل أنت متأكد من حذف هذا السند؟' : 'Are you sure you want to delete this voucher?' }}')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="{{ app()->getLocale() === 'ar' ? 'حذف' : 'Delete' }}">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                             @empty

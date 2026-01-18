@@ -2,10 +2,12 @@
     RewriteEngine On
     
     # Redirect to public directory
-    RewriteCond %{REQUEST_URI} !^/public/
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule ^(.*)$ public/$1 [L]
+    # NOTE: This is disabled for Laravel's built-in server (php artisan serve)
+    # Uncomment below when deploying to Apache server
+    # RewriteCond %{REQUEST_URI} !^/public/
+    # RewriteCond %{REQUEST_FILENAME} !-f
+    # RewriteCond %{REQUEST_FILENAME} !-d
+    # RewriteRule ^(.*)$ public/$1 [L]
 </IfModule>
 
 # Prevent access to sensitive files
