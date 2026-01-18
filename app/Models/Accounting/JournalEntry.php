@@ -26,10 +26,11 @@ class JournalEntry extends Model
         'description',
         'total_debit',
         'total_credit',
-        'status', // draft, posted, cancelled
+        'status', // مسودة، مراجع، ملغى
         'posted_by',
         'posted_at',
         'created_by',
+        'reversed_by', // القيد الذي عكس هذا القيد
     ];
 
     protected $casts = [
@@ -72,11 +73,30 @@ class JournalEntry extends Model
     }
 
     /**
+     * القيد الأصلي الذي تم عكسه
+     */
+    public function reversedEntry(): BelongsTo
+    {
+        return $this->belongsTo(JournalEntry::class, 'reversed_by');
+    }
+
+    /**
+     * القيود العكسية لهذا القيد
+     */
+    public function reversingEntries(): HasMany
+    {
+        return $this->hasMany(JournalEntry::class, 'reversed_by');
+    }
+
+    /**
      * Scope للقيود المراجعة
      */
     public function scopePosted($query)
     {
-        return $query->where('status', 'posted');
+        return $query->where(function($q) {
+            $q->where('status', 'مراجع')
+              ->orWhere('status', 'posted');
+        });
     }
 
     /**
@@ -84,7 +104,23 @@ class JournalEntry extends Model
      */
     public function scopeDraft($query)
     {
-        return $query->where('status', 'draft');
+        return $query->where(function($q) {
+            $q->where('status', 'مسودة')
+              ->orWhere('status', 'draft');
+        });
+    }
+
+    /**
+     * التحقق من حالة القيد
+     */
+    public function isPosted(): bool
+    {
+        return in_array($this->status, ['مراجع', 'posted']);
+    }
+
+    public function isDraft(): bool
+    {
+        return in_array($this->status, ['مسودة', 'draft']);
     }
 
     /**
@@ -97,19 +133,43 @@ class JournalEntry extends Model
 
     /**
      * ترحيل القيد
+     * @return array ['success' => bool, 'message' => string]
      */
-    public function post(): bool
+    public function post(): array
     {
         if (!$this->isBalanced()) {
-            return false;
+            return [
+                'success' => false, 
+                'message' => app()->getLocale() === 'ar' ? 'القيد غير متوازن' : 'Entry is not balanced'
+            ];
         }
 
-        if ($this->status === 'posted') {
-            return false;
+        if (in_array($this->status, ['مراجع', 'posted'])) {
+            return [
+                'success' => false, 
+                'message' => app()->getLocale() === 'ar' ? 'القيد مرحّل بالفعل' : 'Entry is already posted'
+            ];
+        }
+
+        // التحقق من الأرصدة السالبة لجميع الحسابات
+        $negativeBalanceErrors = [];
+        foreach ($this->lines as $line) {
+            $account = $line->account;
+            $check = $account->canAcceptTransaction($line->debit ?? 0, $line->credit ?? 0);
+            if (!$check['allowed']) {
+                $negativeBalanceErrors[] = $check['message'];
+            }
+        }
+
+        if (!empty($negativeBalanceErrors)) {
+            return [
+                'success' => false,
+                'message' => implode("\n", $negativeBalanceErrors)
+            ];
         }
 
         \DB::transaction(function () {
-            $this->status = 'posted';
+            $this->status = 'مراجع';
             $this->posted_by = auth()->id();
             $this->posted_at = now();
             $this->save();
@@ -126,49 +186,75 @@ class JournalEntry extends Model
             }
         });
 
-        return true;
+        return ['success' => true, 'message' => ''];
     }
 
     /**
-     * إلغاء ترحيل القيد
+     * إنشاء قيد عكسي (بدلاً من إلغاء الترحيل)
      */
-    public function unpost(): bool
+    public function reverse(): ?JournalEntry
     {
-        if ($this->status !== 'posted') {
-            return false;
+        if (!in_array($this->status, ['مراجع', 'posted'])) {
+            return null;
         }
 
-        \DB::transaction(function () {
-            $this->status = 'draft';
-            $this->posted_by = null;
-            $this->posted_at = null;
-            $this->save();
+        // التحقق من وجود قيد عكسي مسبقاً
+        if ($this->reversingEntries()->exists()) {
+            return null;
+        }
 
-            // عكس أرصدة الحسابات
+        return \DB::transaction(function () {
+            $tenant = app('tenant');
+            
+            // إنشاء قيد عكسي جديد
+            $reversedEntry = static::create([
+                'tenant_id' => $this->tenant_id,
+                'entry_number' => NumberSequence::getNextNumber($tenant->id, 'journal_entry', 'JE-'),
+                'entry_date' => now()->toDateString(),
+                'reference' => 'عكس: ' . $this->entry_number,
+                'description' => 'قيد عكسي لـ: ' . ($this->description ?? $this->entry_number),
+                'total_debit' => $this->total_credit, // عكس المدين والدائن
+                'total_credit' => $this->total_debit,
+                'status' => 'مراجع', // القيد العكسي يتم ترحيله مباشرة
+                'created_by' => auth()->id(),
+                'posted_by' => auth()->id(),
+                'posted_at' => now(),
+                'reversed_by' => $this->id, // ربط بالقيد الأصلي
+            ]);
+
+            // إنشاء بنود القيد العكسي
             foreach ($this->lines as $line) {
+                JournalEntryLine::create([
+                    'journal_entry_id' => $reversedEntry->id,
+                    'account_id' => $line->account_id,
+                    'debit' => $line->credit, // عكس المدين والدائن
+                    'credit' => $line->debit,
+                    'description' => 'عكس: ' . ($line->description ?? ''),
+                    'reference' => $line->reference,
+                ]);
+            }
+
+            // تحديث أرصدة الحسابات (عكس القيد الأصلي)
+            foreach ($reversedEntry->lines as $line) {
                 $account = $line->account;
                 if ($line->debit > 0) {
-                    $account->current_balance -= $line->debit;
+                    $account->current_balance += $line->debit;
                 } else {
-                    $account->current_balance += $line->credit;
+                    $account->current_balance -= $line->credit;
                 }
                 $account->save();
             }
-        });
 
-        return true;
+            return $reversedEntry;
+        });
     }
 
     /**
-     * توليد رقم القيد
+     * توليد رقم القيد (باستخدام NumberSequence)
      */
     public static function generateEntryNumber($tenantId): string
     {
-        $count = static::where('tenant_id', $tenantId)
-            ->whereYear('created_at', now()->year)
-            ->count();
-        
-        return 'JE-' . now()->year . '-' . str_pad($count + 1, 6, '0', STR_PAD_LEFT);
+        return NumberSequence::getNextNumber($tenantId, 'journal_entry', 'JE-');
     }
 }
 

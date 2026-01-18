@@ -26,10 +26,10 @@
                             <option value="{{ route('accounting.journal-entries') }}" {{ !request('status') ? 'selected' : '' }}>
                                 {{ app()->getLocale() === 'ar' ? 'جميع الحالات' : 'All Status' }}
                             </option>
-                            <option value="{{ route('accounting.journal-entries', ['status' => 'draft']) }}" {{ request('status') === 'draft' ? 'selected' : '' }}>
+                            <option value="{{ route('accounting.journal-entries', ['status' => 'مسودة']) }}" {{ request('status') === 'مسودة' ? 'selected' : '' }}>
                                 {{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}
                             </option>
-                            <option value="{{ route('accounting.journal-entries', ['status' => 'posted']) }}" {{ request('status') === 'posted' ? 'selected' : '' }}>
+                            <option value="{{ route('accounting.journal-entries', ['status' => 'مراجع']) }}" {{ request('status') === 'مراجع' ? 'selected' : '' }}>
                                 {{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}
                             </option>
                         </select>
@@ -59,18 +59,27 @@
                                     <td>{{ number_format($entry->total_debit, 2) }} ر.س</td>
                                     <td>{{ number_format($entry->total_credit, 2) }} ر.س</td>
                                     <td>
-                                        @if($entry->status === 'posted')
+                                        @if(in_array($entry->status, ['مراجع', 'posted']))
                                             <span class="badge bg-success">{{ app()->getLocale() === 'ar' ? 'مراجع' : 'Posted' }}</span>
-                                        @elseif($entry->status === 'draft')
+                                        @elseif(in_array($entry->status, ['مسودة', 'draft']))
                                             <span class="badge bg-warning">{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</span>
-                                        @else
+                                        @elseif(in_array($entry->status, ['ملغى', 'cancelled']))
                                             <span class="badge bg-danger">{{ app()->getLocale() === 'ar' ? 'ملغى' : 'Cancelled' }}</span>
+                                        @else
+                                            <span class="badge bg-secondary">{{ $entry->status }}</span>
                                         @endif
                                     </td>
                                     <td>
-                                        <a href="{{ route('accounting.journal-entry.show', $entry->id) }}" class="btn btn-sm btn-outline-primary">
-                                            <i class="bi bi-eye"></i>
-                                        </a>
+                                        <div class="d-flex gap-2">
+                                            <a href="{{ route('accounting.journal-entry.show', $entry->id) }}" class="btn btn-sm btn-outline-primary" title="{{ app()->getLocale() === 'ar' ? 'عرض' : 'View' }}">
+                                                <i class="bi bi-eye"></i>
+                                            </a>
+                                            @if(in_array($entry->status, ['مسودة', 'draft']))
+                                            <a href="{{ route('accounting.journal-entry.edit', $entry->id) }}" class="btn btn-sm btn-outline-warning" title="{{ app()->getLocale() === 'ar' ? 'تعديل' : 'Edit' }}">
+                                                <i class="bi bi-pencil"></i>
+                                            </a>
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                                 @endforeach

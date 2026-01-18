@@ -134,8 +134,13 @@ class SubscriptionController extends Controller
             'transaction_id' => $subscription->transaction_id,
         ]);
 
-        return redirect()->route('dashboard')
-            ->with('success', 'تم تفعيل اشتراكك بنجاح! يمكنك الآن استخدام ' . $subscription->package->name);
+        // توجيه المالك إلى Dashboard، والموظفين إلى Launcher
+        $user = auth()->user();
+        $redirect = $user->isOwner() 
+            ? redirect()->route('dashboard')
+            : redirect()->route('launcher');
+            
+        return $redirect->with('success', 'تم تفعيل اشتراكك بنجاح! يمكنك الآن استخدام ' . $subscription->package->name);
     }
 
     /**

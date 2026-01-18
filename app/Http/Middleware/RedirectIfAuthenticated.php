@@ -21,7 +21,13 @@ class RedirectIfAuthenticated
 
         foreach ($guards as $guard) {
             if (Auth::guard($guard)->check()) {
-                return redirect(RouteServiceProvider::HOME);
+                $user = Auth::guard($guard)->user();
+                // المالك يذهب إلى Dashboard، الموظفون إلى Launcher
+                if ($user->isOwner()) {
+                    return redirect()->route('dashboard');
+                } else {
+                    return redirect()->route('launcher');
+                }
             }
         }
 

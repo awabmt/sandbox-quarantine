@@ -7,8 +7,21 @@ use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
+    public function __construct()
+    {
+        // تقييد الوصول للمالك فقط
+        $this->middleware(function ($request, $next) {
+            $user = auth()->user();
+            if (!$user->isOwner()) {
+                // توجيه الموظفين والمديرين إلى Launcher
+                return redirect()->route('launcher');
+            }
+            return $next($request);
+        });
+    }
+
     /**
-     * لوحة التحكم الرئيسية
+     * لوحة التحكم الرئيسية - للمالك فقط
      */
     public function index()
     {

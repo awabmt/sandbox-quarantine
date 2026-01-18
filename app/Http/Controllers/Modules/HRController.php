@@ -22,21 +22,107 @@ class HRController extends Controller
 
     /**
      * Check if user is employee and restrict access to admin-only pages
+     * يتحقق من أن المستخدم لديه صلاحية الوصول (مالك، مدير، أو موظف تم إنشاؤه من قبل المالك)
+     * الموظف الذي يتم إنشاؤه من قبل المالك يكون مدير موارد بشرية تلقائياً وله صلاحية كاملة
      */
     protected function checkEmployeeAccess()
     {
-        if ($this->isEmployee()) {
-            abort(403, app()->getLocale() === 'ar' ? 'ليس لديك صلاحية للوصول إلى هذه الصفحة' : 'You do not have permission to access this page');
+        $user = auth()->user();
+        $tenant = app('tenant');
+        
+        // المالك والمدير لهم صلاحية كاملة
+        if ($user->isOwner() || $user->isAdmin()) {
+            return;
         }
+        
+        // التحقق من أن المستخدم موظف
+        $employee = Employee::where('tenant_id', $tenant->id)
+            ->where(function($q) use ($user) {
+                $q->where('user_id', $user->id)
+                  ->orWhere('email', $user->email);
+            })
+            ->with('position')
+            ->first();
+        
+        if ($employee) {
+            // الموظف الذي له user_id مرتبط (تم إنشاؤه من قبل المالك) يكون مدير موارد بشرية تلقائياً
+            // وله صلاحية كاملة في جميع صفحات HR
+            if ($employee->user_id) {
+                return; // لديه صلاحية الوصول الكاملة كمدير موارد بشرية
+            }
+            
+            // أو التحقق من أن المنصب يحتوي على "مدير" أو "Manager" أو "HR"
+            $positionTitle = strtolower($employee->position?->title ?? '');
+            $isHRManager = str_contains($positionTitle, 'مدير') || 
+                          str_contains($positionTitle, 'manager') ||
+                          str_contains($positionTitle, 'hr') ||
+                          str_contains($positionTitle, 'موارد بشرية');
+            
+            if ($isHRManager) {
+                return; // لديه صلاحية الوصول
+            }
+        }
+        
+        // إذا لم يكن لديه صلاحية
+        abort(403, app()->getLocale() === 'ar' 
+            ? 'ليس لديك صلاحية للوصول إلى هذه الصفحة. الوصول مخصص لمدير الموارد البشرية فقط.' 
+            : 'You do not have permission to access this page. Access is restricted to HR managers only.');
+    }
+    
+    /**
+     * التحقق من أن المستخدم مدير موارد بشرية (للاستخدام في methods أخرى)
+     */
+    protected function isHRManager(): bool
+    {
+        $user = auth()->user();
+        $tenant = app('tenant');
+        
+        // المالك والمدير هم مديرو موارد بشرية
+        if ($user->isOwner() || $user->isAdmin()) {
+            return true;
+        }
+        
+        // التحقق من أن المستخدم موظف
+        $employee = Employee::where('tenant_id', $tenant->id)
+            ->where(function($q) use ($user) {
+                $q->where('user_id', $user->id)
+                  ->orWhere('email', $user->email);
+            })
+            ->with('position')
+            ->first();
+        
+        if ($employee) {
+            // الموظف الذي له user_id مرتبط = مدير موارد بشرية
+            if ($employee->user_id) {
+                return true;
+            }
+            
+            // أو التحقق من المنصب
+            $positionTitle = strtolower($employee->position?->title ?? '');
+            return str_contains($positionTitle, 'مدير') || 
+                   str_contains($positionTitle, 'manager') ||
+                   str_contains($positionTitle, 'hr') ||
+                   str_contains($positionTitle, 'موارد بشرية');
+        }
+        
+        return false;
     }
 
     /**
      * HR Dashboard
+     * لوحة تحكم الموارد البشرية - متاحة للمالك، المدير، ومدير الموارد البشرية
      */
     public function index()
     {
         $tenant = app('tenant');
         $user = auth()->user();
+        
+        // التحقق من صلاحية الوصول - مدير الموارد البشرية له صلاحية كاملة
+        if (!$this->isHRManager()) {
+            abort(403, app()->getLocale() === 'ar' 
+                ? 'الوصول مخصص لمدير الموارد البشرية فقط. الموظفون يرجى استخدام التطبيق الجوال.' 
+                : 'Access restricted to HR managers only. Employees please use the mobile app.');
+        }
 
         $stats = [
             'total_employees' => Employee::where('tenant_id', $tenant->id)->active()->count(),
@@ -106,7 +192,7 @@ class HRController extends Controller
     /**
      * Employees List
      */
-    public function employees()
+    public function employees(Request $request)
     {
         $this->checkEmployeeAccess(); // الموظفون لا يمكنهم رؤية قائمة الموظفين
         try {
@@ -116,16 +202,46 @@ class HRController extends Controller
                 abort(404, 'Tenant not found');
             }
             
-            $employees = Employee::where('tenant_id', $tenant->id)
-                ->with(['department', 'position'])
-                ->latest()
-                ->paginate(20);
+            $query = Employee::where('tenant_id', $tenant->id)
+                ->with(['department', 'position']);
+            
+            // Search
+            if ($request->filled('search')) {
+                $search = $request->get('search');
+                $query->where(function($q) use ($search) {
+                    $q->where('first_name', 'like', "%{$search}%")
+                      ->orWhere('last_name', 'like', "%{$search}%")
+                      ->orWhere('employee_number', 'like', "%{$search}%")
+                      ->orWhere('email', 'like', "%{$search}%")
+                      ->orWhere('phone', 'like', "%{$search}%");
+                });
+            }
+            
+            // Filter by Department
+            if ($request->filled('department_id')) {
+                $query->where('department_id', $request->get('department_id'));
+            }
+            
+            // Filter by Status
+            if ($request->filled('status')) {
+                if ($request->get('status') === 'active') {
+                    $query->where('is_active', true);
+                } elseif ($request->get('status') === 'inactive') {
+                    $query->where('is_active', false);
+                }
+            }
+            
+            $employees = $query->latest()->paginate(20)->withQueryString();
+            
+            // Get departments for filter dropdown
+            $departments = Department::where('tenant_id', $tenant->id)->active()->get();
 
-            return view('modules.hr.employees.index', compact('employees'));
+            return view('modules.hr.employees.index', compact('employees', 'departments'));
         } catch (\Exception $e) {
             \Log::error('Error loading employees: ' . $e->getMessage());
             $employees = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1);
-            return view('modules.hr.employees.index', compact('employees'))
+            $departments = collect();
+            return view('modules.hr.employees.index', compact('employees', 'departments'))
                 ->with('error', app()->getLocale() === 'ar' ? 'حدث خطأ في تحميل الموظفين' : 'Error loading employees');
         }
     }
@@ -151,6 +267,23 @@ class HRController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
+            'employee_number' => [
+                'nullable',
+                'string',
+                'max:50',
+                function ($attribute, $value, $fail) use ($tenant) {
+                    if (!empty($value)) {
+                        $exists = Employee::where('tenant_id', $tenant->id)
+                            ->where('employee_number', $value)
+                            ->exists();
+                        if ($exists) {
+                            $fail(app()->getLocale() === 'ar' 
+                                ? 'رقم الموظف مستخدم بالفعل' 
+                                : 'The employee number has already been taken.');
+                        }
+                    }
+                },
+            ],
             'email' => [
                 'required',
                 'email',
@@ -193,25 +326,51 @@ class HRController extends Controller
             'basic_salary' => 'required|numeric|min:0',
             'housing_allowance' => 'nullable|numeric|min:0',
             'transportation_allowance' => 'nullable|numeric|min:0',
+            'bank_name' => 'nullable|string|max:255',
+            'bank_account_number' => 'nullable|string|max:255',
+            'iban' => [
+                'nullable',
+                'string',
+                'max:34',
+                function ($attribute, $value, $fail) {
+                    if (!empty($value)) {
+                        // IBAN format validation: SA + 22 digits
+                        $value = strtoupper(trim($value));
+                        if (!preg_match('/^SA\d{22}$/', $value)) {
+                            $fail(app()->getLocale() === 'ar' 
+                                ? 'رقم الآيبان غير صحيح. يجب أن يبدأ بـ SA متبوعاً بـ 22 رقم' 
+                                : 'Invalid IBAN format. Must start with SA followed by 22 digits.');
+                        }
+                    }
+                },
+            ],
             'status' => 'required|in:active,inactive',
         ]);
+
+        // Normalize IBAN if provided
+        if (!empty($validated['iban'])) {
+            $validated['iban'] = strtoupper(trim($validated['iban']));
+        }
 
         // Split name into first_name and last_name
         $nameParts = explode(' ', $validated['name'], 2);
         $validated['first_name'] = $nameParts[0];
         $validated['last_name'] = $nameParts[1] ?? '';
         
-        // Auto-generate employee number
-        $lastEmployee = Employee::where('tenant_id', $tenant->id)
-            ->orderBy('employee_number', 'desc')
-            ->first();
-        
-        if ($lastEmployee && preg_match('/EMP(\d+)/', $lastEmployee->employee_number, $matches)) {
-            $nextNumber = intval($matches[1]) + 1;
-        } else {
-            $nextNumber = 1;
+        // Auto-generate employee number only if not provided
+        if (empty($validated['employee_number'])) {
+            $lastEmployee = Employee::where('tenant_id', $tenant->id)
+                ->where('employee_number', 'LIKE', 'EMP%')
+                ->orderByRaw("CAST(SUBSTRING(employee_number, 4) AS UNSIGNED) DESC")
+                ->first();
+            
+            if ($lastEmployee && preg_match('/EMP(\d+)/', $lastEmployee->employee_number, $matches)) {
+                $nextNumber = intval($matches[1]) + 1;
+            } else {
+                $nextNumber = 1;
+            }
+            $validated['employee_number'] = 'EMP' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
         }
-        $validated['employee_number'] = 'EMP' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
         
         // Map status to employment_status
         $validated['employment_status'] = $validated['status'] === 'active' ? 'active' : 'probation';
@@ -777,18 +936,141 @@ class HRController extends Controller
             $tenant = app('tenant');
             $user = auth()->user();
             
-            // Get employee record for current user
+            // Get employee record for current user (by user_id or email)
             $employee = Employee::where('tenant_id', $tenant->id)
-                ->where('user_id', $user->id)
+                ->where(function($q) use ($user) {
+                    $q->where('user_id', $user->id)
+                      ->orWhere('email', $user->email);
+                })
                 ->first();
             
+            // If employee found by email but not linked to user, update user_id
+            if ($employee && !$employee->user_id) {
+                $employee->user_id = $user->id;
+                $employee->save();
+            }
+            
+            // If no employee record exists, create one automatically for owner/admin
             if (!$employee) {
-                return response()->json([
-                    'success' => false,
-                    'message' => app()->getLocale() === 'ar' 
-                        ? 'لم يتم العثور على سجل الموظف' 
-                        : 'Employee record not found'
-                ], 404);
+                // Only allow auto-creation for owner/admin
+                if (!$user->isOwner() && !$user->isAdmin()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => app()->getLocale() === 'ar' 
+                            ? 'لم يتم العثور على سجل الموظف. يرجى التواصل مع المدير لإنشاء سجل موظف لك.' 
+                            : 'Employee record not found. Please contact administrator to create your employee record.'
+                    ], 404);
+                }
+                
+                // Get or create default department
+                $defaultDepartment = Department::where('tenant_id', $tenant->id)
+                    ->where(function($q) {
+                        $q->where('name', 'like', '%إدارة%')
+                          ->orWhere('name', 'like', '%Management%')
+                          ->orWhere('name', 'like', '%الإدارة%');
+                    })
+                    ->active()
+                    ->first();
+                
+                if (!$defaultDepartment) {
+                    $defaultDepartment = Department::where('tenant_id', $tenant->id)->active()->first();
+                }
+                
+                if (!$defaultDepartment) {
+                    // Create default department
+                    $defaultDepartment = Department::create([
+                        'tenant_id' => $tenant->id,
+                        'name' => app()->getLocale() === 'ar' ? 'الإدارة' : 'Management',
+                        'code' => 'MGT',
+                        'is_active' => true,
+                    ]);
+                }
+                
+                // Get or create default position
+                $defaultPosition = Position::where('tenant_id', $tenant->id)
+                    ->where('department_id', $defaultDepartment->id)
+                    ->where(function($q) {
+                        $q->where('title', 'like', '%مدير%')
+                          ->orWhere('title', 'like', '%Manager%')
+                          ->orWhere('title', 'like', '%مالك%')
+                          ->orWhere('title', 'like', '%Owner%');
+                    })
+                    ->active()
+                    ->first();
+                
+                if (!$defaultPosition) {
+                    $defaultPosition = Position::where('tenant_id', $tenant->id)
+                        ->where('department_id', $defaultDepartment->id)
+                        ->active()
+                        ->first();
+                }
+                
+                if (!$defaultPosition) {
+                    // Create default position
+                    $defaultPosition = Position::create([
+                        'tenant_id' => $tenant->id,
+                        'department_id' => $defaultDepartment->id,
+                        'title' => app()->getLocale() === 'ar' ? 'مدير' : 'Manager',
+                        'code' => 'MGR',
+                        'is_active' => true,
+                    ]);
+                }
+                
+                // Split user name into first and last name
+                $nameParts = explode(' ', $user->name, 2);
+                $firstName = $nameParts[0] ?? $user->name;
+                $lastName = $nameParts[1] ?? $firstName;
+                
+                // Generate unique employee number
+                $employeeNumber = 'ADMIN-' . str_pad($user->id, 6, '0', STR_PAD_LEFT);
+                $counter = 1;
+                while (Employee::where('tenant_id', $tenant->id)->where('employee_number', $employeeNumber)->exists()) {
+                    $employeeNumber = 'ADMIN-' . str_pad($user->id, 6, '0', STR_PAD_LEFT) . '-' . $counter;
+                    $counter++;
+                }
+                
+                // Generate unique national_id
+                $nationalId = 'TEMP-' . $user->id . '-' . time();
+                while (Employee::where('tenant_id', $tenant->id)->where('national_id', $nationalId)->exists()) {
+                    $nationalId = 'TEMP-' . $user->id . '-' . time() . '-' . $counter;
+                    $counter++;
+                }
+                
+                // Check if employee with same email already exists
+                $existingEmployee = Employee::where('tenant_id', $tenant->id)
+                    ->where('email', $user->email)
+                    ->first();
+                
+                if ($existingEmployee) {
+                    // Link existing employee to user
+                    $existingEmployee->user_id = $user->id;
+                    $existingEmployee->save();
+                    $employee = $existingEmployee;
+                } else {
+                    // Auto-create employee record for owner/admin
+                    $employee = Employee::create([
+                        'tenant_id' => $tenant->id,
+                        'user_id' => $user->id,
+                        'employee_number' => $employeeNumber,
+                        'first_name' => $firstName,
+                        'last_name' => $lastName,
+                        'email' => $user->email,
+                        'phone' => $user->phone ?? '0000000000',
+                        'national_id' => $nationalId,
+                        'birth_date' => now()->subYears(25)->format('Y-m-d'),
+                        'gender' => 'male',
+                        'nationality' => 'SA',
+                        'marital_status' => 'single',
+                        'address' => 'N/A',
+                        'city' => 'Riyadh',
+                        'department_id' => $defaultDepartment->id,
+                        'position_id' => $defaultPosition->id,
+                        'hire_date' => now(),
+                        'employment_status' => 'active',
+                        'employment_type' => 'permanent',
+                        'is_active' => true,
+                    ]);
+                }
             }
             
             // Check if employee is active
@@ -891,13 +1173,40 @@ class HRController extends Controller
                 ]
             ]);
             
-        } catch (\Exception $e) {
-            \Log::error('Error checking attendance: ' . $e->getMessage());
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Log::error('Database error checking attendance: ' . $e->getMessage(), [
+                'user_id' => auth()->id(),
+                'tenant_id' => app('tenant')?->id,
+                'trace' => $e->getTraceAsString()
+            ]);
+            
+            // Check for specific database errors
+            if (str_contains($e->getMessage(), 'Duplicate entry')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => app()->getLocale() === 'ar' 
+                        ? 'يوجد سجل موظف موجود بالفعل. يرجى تحديث الصفحة والمحاولة مرة أخرى.' 
+                        : 'Employee record already exists. Please refresh the page and try again.'
+                ], 409);
+            }
+            
             return response()->json([
                 'success' => false,
                 'message' => app()->getLocale() === 'ar' 
-                    ? 'حدث خطأ أثناء تسجيل الحضور' 
-                    : 'An error occurred while checking attendance'
+                    ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى.' 
+                    : 'Database error occurred. Please try again.'
+            ], 500);
+        } catch (\Exception $e) {
+            \Log::error('Error checking attendance: ' . $e->getMessage(), [
+                'user_id' => auth()->id(),
+                'tenant_id' => app('tenant')?->id,
+                'trace' => $e->getTraceAsString()
+            ]);
+            return response()->json([
+                'success' => false,
+                'message' => app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء تسجيل الحضور: ' . $e->getMessage() 
+                    : 'An error occurred while checking attendance: ' . $e->getMessage()
             ], 500);
         }
     }
@@ -949,7 +1258,13 @@ class HRController extends Controller
     public function contractsCreate()
     {
         $tenant = app('tenant');
-        $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+        // Get all employees (not just active ones) for contract creation
+        // Exclude only terminated and resigned employees
+        $employees = Employee::where('tenant_id', $tenant->id)
+            ->whereNotIn('employment_status', ['مفصول', 'استقال', 'متقاعد'])
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get();
         $positions = Position::where('tenant_id', $tenant->id)->get();
 
         return view('modules.hr.contracts.create', compact('employees', 'positions'));
@@ -1195,6 +1510,65 @@ class HRController extends Controller
     }
 
     /**
+     * Approve Leave Request
+     */
+    public function leaveApprove($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $leave = Leave::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            if ($leave->status !== 'pending') {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'لا يمكن الموافقة على هذا الطلب. يجب أن يكون في حالة "معلق"' 
+                    : 'Cannot approve this request. It must be in "pending" status.');
+            }
+
+            $leave->approve(auth()->user());
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم الموافقة على طلب الإجازة بنجاح' : 'Leave request approved successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error approving leave: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ أثناء الموافقة على طلب الإجازة. يرجى المحاولة مرة أخرى.' 
+                : 'An error occurred while approving the leave request. Please try again.');
+        }
+    }
+
+    /**
+     * Reject Leave Request
+     */
+    public function leaveReject(Request $request, $id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $leave = Leave::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            if ($leave->status !== 'pending') {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'لا يمكن رفض هذا الطلب. يجب أن يكون في حالة "معلق"' 
+                    : 'Cannot reject this request. It must be in "pending" status.');
+            }
+
+            $validated = $request->validate([
+                'rejection_reason' => 'required|string|max:500',
+            ]);
+
+            $leave->reject(auth()->user(), $validated['rejection_reason']);
+
+            return back()->with('success', app()->getLocale() === 'ar' ? 'تم رفض طلب الإجازة' : 'Leave request rejected');
+        } catch (\Exception $e) {
+            \Log::error('Error rejecting leave: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ أثناء رفض طلب الإجازة. يرجى المحاولة مرة أخرى.' 
+                    : 'An error occurred while rejecting the leave request. Please try again.');
+        }
+    }
+
+    /**
      * Shifts Management
      */
     public function shiftsManage()
@@ -1265,11 +1639,13 @@ class HRController extends Controller
             $tenant = app('tenant');
             $user = auth()->user();
             
-            // إذا كان المستخدم موظفاً، عرض طلباته فقط
+            // التحقق من أن المستخدم موظف عادي (بدون user_id) وليس مدير موارد بشرية
             $employee = $this->getCurrentEmployee();
+            $isHRManager = $this->isHRManager();
             
-            if ($employee) {
-                // الموظف يرى طلباته فقط
+            // إذا كان موظفاً عادياً (ليس مدير موارد بشرية)، عرض طلباته فقط
+            if ($employee && !$isHRManager) {
+                // الموظف العادي يرى طلباته فقط
                 $leaves = Leave::where('tenant_id', $tenant->id)
                     ->where('employee_id', $employee->id)
                     ->with('employee')
@@ -1282,7 +1658,7 @@ class HRController extends Controller
                     ->latest()
                     ->get();
             } else {
-                // المدير يرى جميع الطلبات المعلقة
+                // مدير الموارد البشرية يرى جميع الطلبات المعلقة (طلبات الإجازات وطلبات مقيم)
                 $leaves = Leave::where('tenant_id', $tenant->id)
                     ->where('status', 'pending')
                     ->with('employee')
@@ -1294,9 +1670,11 @@ class HRController extends Controller
                     ->with('employee')
                     ->latest()
                     ->get();
+                
+                $employee = null; // لا نعرض employee للمدير
             }
 
-            return view('modules.hr.requests.index', compact('leaves', 'muqeemRequests', 'employee'));
+            return view('modules.hr.requests.index', compact('leaves', 'muqeemRequests', 'employee', 'isHRManager'));
         } catch (\Exception $e) {
             \Log::error('Error loading requests: ' . $e->getMessage());
             return back()->with('error', app()->getLocale() === 'ar' 

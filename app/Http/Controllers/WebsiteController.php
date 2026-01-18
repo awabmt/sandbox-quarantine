@@ -12,7 +12,12 @@ class WebsiteController extends Controller
      */
     public function home()
     {
-        $packages = Package::active()->ordered()->get();
+        try {
+            $packages = Package::active()->ordered()->get();
+        } catch (\Exception $e) {
+            // إذا لم يكن الجدول موجوداً، استخدم مصفوفة فارغة
+            $packages = collect([]);
+        }
         
         return view('website.home', compact('packages'));
     }
@@ -30,7 +35,12 @@ class WebsiteController extends Controller
      */
     public function pricing()
     {
-        $plans = Package::active()->ordered()->get();
+        try {
+            $plans = Package::active()->ordered()->get();
+        } catch (\Exception $e) {
+            // إذا لم يكن الجدول موجوداً، استخدم مصفوفة فارغة
+            $plans = collect([]);
+        }
         
         return view('website.pricing', compact('plans'));
     }
