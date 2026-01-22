@@ -68,7 +68,7 @@ class Kernel extends HttpKernel
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
         
         // MERP Custom Middleware
-        'tenant' => \App\Http\Middleware\TenantMiddleware::class,
+        'tenant' => \App\Core\Http\Middleware\TenantMiddleware::class,
         'subscription' => \App\Http\Middleware\CheckSubscription::class,
         'role' => \App\Http\Middleware\CheckRole::class,
         'locale' => \App\Http\Middleware\SetLocale::class,
