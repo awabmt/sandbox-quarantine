@@ -15,8 +15,23 @@ use App\Http\Controllers\Api\EmployeeMobileController;
 |
 */
 
-Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
-    return $request->user();
+// Protected API routes with tenant isolation
+Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
+    Route::get('/user', function (Request $request) {
+        return $request->user();
+    });
+    
+    Route::get('/users', function (Request $request) {
+        return \App\Models\User::all();
+    });
+    
+    Route::get('/protected', function (Request $request) {
+        return response()->json([
+            'message' => 'This is a protected route with tenant isolation',
+            'tenant' => app('tenant'),
+            'user' => $request->user()
+        ]);
+    });
 });
 
 // ===================================
@@ -26,8 +41,8 @@ Route::prefix('mobile/employee')->name('api.mobile.employee.')->group(function (
     // Public routes (no authentication required)
     Route::post('/login', [EmployeeMobileController::class, 'login'])->name('login');
     
-    // Protected routes (require authentication)
-    Route::middleware('auth:sanctum')->group(function () {
+    // Protected routes (require authentication + tenant isolation)
+    Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
         Route::get('/profile', [EmployeeMobileController::class, 'profile'])->name('profile');
         Route::post('/attendance/check', [EmployeeMobileController::class, 'checkAttendance'])->name('attendance.check');
         Route::get('/attendance/records', [EmployeeMobileController::class, 'attendanceRecords'])->name('attendance.records');
