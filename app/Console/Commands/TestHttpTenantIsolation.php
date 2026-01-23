@@ -21,6 +21,9 @@ class TestHttpTenantIsolation extends Command
         $this->newLine();
 
         try {
+            // Use seeder role to bypass RLS for reading test data
+            DB::statement("SET ROLE merp_seeder");
+            
             // Get tenants
             $tenants = Tenant::all();
             if ($tenants->count() < 2) {
@@ -179,9 +182,15 @@ class TestHttpTenantIsolation extends Command
             $user1->tokens()->delete();
             $user2->tokens()->delete();
 
+            // Reset role
+            DB::statement("RESET ROLE");
+
             return 0;
 
         } catch (\Exception $e) {
+            // Reset role on error
+            DB::statement("RESET ROLE");
+            
             $this->error('❌ Test failed with exception:');
             $this->error($e->getMessage());
             $this->error($e->getTraceAsString());
