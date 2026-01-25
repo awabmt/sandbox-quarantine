@@ -443,6 +443,22 @@
         <form action="{{ route('register') }}" method="POST">
             @csrf
             
+            @if ($errors->any())
+                <div class="alert alert-danger mb-4" style="border-radius: 12px; border-left: 4px solid #ef4444; background: rgba(239, 68, 68, 0.1); padding: 16px;">
+                    <div class="d-flex align-items-start">
+                        <i class="bi bi-exclamation-triangle-fill text-danger" style="font-size: 1.5rem; margin-left: 12px;"></i>
+                        <div>
+                            <h6 class="mb-2" style="color: #dc2626; font-weight: 700;">{{ app()->getLocale() === 'ar' ? 'يرجى تصحيح الأخطاء التالية:' : 'Please fix the following errors:' }}</h6>
+                            <ul class="mb-0" style="padding-right: 20px; color: #991b1b;">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            @endif
+            
             <div class="mb-3">
                 <label class="form-label">{{ app()->getLocale() === 'ar' ? 'اسم الشركة / المؤسسة' : 'Company Name' }}</label>
                 <div class="input-group-auth">
