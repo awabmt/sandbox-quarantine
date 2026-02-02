@@ -12,11 +12,16 @@ use Symfony\Component\HttpFoundation\Response;
 class TenantMiddleware
 {
     /**
-     * تحديد الحساب (Tenant) بناءً على المستخدم المسجل
+     * تحديد الحساب (Tenant) بناءً على session (الذي ضبطه TenantContext)
+     * 
+     * حسب المواصفات في MERP.1.2026.md:
+     * - TenantMiddleware يعمل بعد TenantContext و Auth
+     * - يعتمد على tenant_id من session (الذي ضبطه TenantContext)
+     * - يضبط tenant_id في PostgreSQL لـ RLS
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // التحقق من وجود مستخدم مسجل
+        // التحقق من وجود مستخدم مسجل (يجب أن يكون Auth middleware قد تم تنفيذه)
         if (!auth()->check()) {
             if ($request->expectsJson()) {
                 return response()->json([
@@ -26,22 +31,21 @@ class TenantMiddleware
             return redirect()->route('login');
         }
 
-        $user = auth()->user();
-
-        // التحقق من وجود حساب للمستخدم
-        if (!$user->tenant_id) {
-            auth()->logout();
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'message' => 'No tenant associated with this user.'
-                ], 403);
-            }
-            return redirect()->route('login')
-                ->with('error', 'لا يوجد حساب مرتبط بهذا المستخدم');
+        // محاولة الحصول على tenant من container (إذا كان TenantContext قد ضبطه)
+        $tenant = app()->bound('tenant') ? app('tenant') : null;
+        
+        // إذا لم يكن موجوداً في container، احصل من session (الذي ضبطه TenantContext)
+        if (!$tenant && session()->has('tenant_id')) {
+            $tenant = Tenant::find(session('tenant_id'));
         }
-
-        // الحصول على الحساب
-        $tenant = Tenant::find($user->tenant_id);
+        
+        // Fallback: احصل من user (للتوافق مع الكود القديم)
+        if (!$tenant) {
+            $user = auth()->user();
+            if ($user && $user->tenant_id) {
+                $tenant = Tenant::find($user->tenant_id);
+            }
+        }
 
         if (!$tenant) {
             auth()->logout();

@@ -395,7 +395,7 @@
             transform: scale(1);
         }
 
-        /* Circular Positioning */
+        /* Circular Positioning - Support up to 6 modules */
         .module:nth-child(1) { transition-delay: 0.1s; }
         .module:nth-child(2) { transition-delay: 0.15s; }
         .module:nth-child(3) { transition-delay: 0.2s; }
@@ -420,6 +420,12 @@
         }
         .launcher-container:hover .module:nth-child(6) {
             transform: scale(1) translate(-216px, -125px);
+        }
+        
+        /* For modules beyond 6, use a grid pattern */
+        .launcher-container:hover .module:nth-child(n+7) {
+            transform: scale(1) translate(0, 0);
+            opacity: 0.5;
         }
 
         .module-card {
@@ -450,7 +456,7 @@
             transition: opacity 0.3s ease;
         }
 
-        .module-card:hover {
+        .module-card.subscribed:hover {
             transform: scale(1.1) translateY(-10px);
             box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
         }
@@ -490,11 +496,11 @@
             right: 8px;
             width: 20px;
             height: 20px;
-            background: #10b981;
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
+            z-index: 10;
         }
 
         .module-badge i {
@@ -502,8 +508,55 @@
             color: white;
         }
 
-        .module-badge.locked {
+        .module-badge.subscribed {
+            background: #10b981;
+        }
+
+        .module-badge.not-subscribed {
             background: #94a3b8;
+        }
+
+        /* Styling for subscribed modules */
+        .module-card.subscribed {
+            background: white;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            cursor: pointer;
+        }
+
+        .module-card.subscribed:hover {
+            transform: scale(1.1) translateY(-10px);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+        }
+
+        /* Styling for not-subscribed modules */
+        .module-card.not-subscribed {
+            background: #f5f5f5;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+
+        .module-card.not-subscribed:hover {
+            transform: scale(1.05) translateY(-5px);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+            opacity: 0.85;
+        }
+
+        .module-icon.not-subscribed {
+            opacity: 0.6;
+            filter: grayscale(50%);
+        }
+
+        .module-name.not-subscribed {
+            color: #9E9E9E;
+        }
+
+        .module.not-subscribed {
+            pointer-events: none;
+        }
+
+        .module.not-subscribed:hover {
+            cursor: not-allowed;
         }
 
 
@@ -655,6 +708,202 @@
             border-color: rgba(255, 255, 255, 0.5);
             transform: scale(1.05);
         }
+
+        /* Available Programs Section */
+        .available-programs-section {
+            display: none;
+        }
+
+        .available-programs-header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .available-programs-header h2 {
+            color: #1e3a5f;
+            font-size: 1.8rem;
+            font-weight: 800;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        .available-programs-header h2 i {
+            color: #00A89C;
+        }
+
+        .available-programs-header p {
+            color: #64748b;
+            font-size: 1rem;
+            font-weight: 500;
+        }
+
+        .available-programs-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+        }
+
+        .available-program-card {
+            background: white;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+            border: 2px solid transparent;
+        }
+
+        .available-program-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
+        }
+
+        .available-program-card.subscribed {
+            border-color: #10b981;
+        }
+
+        .available-program-card.locked {
+            opacity: 0.85;
+        }
+
+        .program-card-header {
+            position: relative;
+            padding: 25px;
+            text-align: center;
+        }
+
+        .program-icon {
+            width: 70px;
+            height: 70px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 15px;
+            font-size: 2rem;
+            color: white;
+        }
+
+        .program-badge {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: white;
+        }
+
+        .program-badge.subscribed {
+            background: rgba(16, 185, 129, 0.9);
+        }
+
+        .program-badge.locked {
+            background: rgba(148, 163, 184, 0.9);
+        }
+
+        .program-card-body {
+            padding: 20px;
+        }
+
+        .program-card-body h3 {
+            color: #1e3a5f;
+            font-size: 1.3rem;
+            font-weight: 800;
+            margin-bottom: 10px;
+        }
+
+        .program-card-body p {
+            color: #64748b;
+            font-size: 0.9rem;
+            line-height: 1.6;
+            margin: 0;
+        }
+
+        .program-card-footer {
+            padding: 15px 20px;
+            background: #f8f9fa;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .btn-program-action {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 0.95rem;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            border: none;
+            cursor: pointer;
+        }
+
+        .btn-program-action:not(.locked) {
+            background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%);
+            color: white;
+        }
+
+        .btn-program-action:not(.locked):hover {
+            transform: scale(1.02);
+            box-shadow: 0 4px 15px rgba(0, 168, 156, 0.4);
+        }
+
+        .btn-program-action.locked {
+            background: #cbd5e1;
+            color: #475569;
+        }
+
+        .btn-program-action.locked:hover {
+            background: #94a3b8;
+            color: white;
+        }
+
+        /* Scrollbar for available programs section */
+        .available-programs-section::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .available-programs-section::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+
+        .available-programs-section::-webkit-scrollbar-thumb {
+            background: #00A89C;
+            border-radius: 10px;
+        }
+
+        .available-programs-section::-webkit-scrollbar-thumb:hover {
+            background: #008a7d;
+        }
+
+        @media (max-width: 768px) {
+            .available-programs-section {
+                width: 95%;
+                padding: 20px;
+                bottom: 20px;
+            }
+
+            .available-programs-grid {
+                grid-template-columns: 1fr;
+                gap: 15px;
+            }
+
+            .available-programs-header h2 {
+                font-size: 1.4rem;
+            }
+        }
     </style>
 </head>
 <body>
@@ -723,58 +972,63 @@
         <!-- Hint Text -->
         <div class="hint-text">
             <i class="bi bi-mouse"></i>
-            {{ app()->getLocale() === 'ar' ? 'مرر الماوس لعرض البرامج' : 'Hover to show modules' }}
+            {{ app()->getLocale() === 'ar' ? 'مرر الماوس لعرض البرامج المتاحة' : 'Hover to show available modules' }}
         </div>
 
         <!-- Modules in Circular Layout -->
         <div class="modules-container">
-            @foreach($modules as $module)
-                @php
-                    // تحديد route لكل module
-                    $moduleRoute = null;
-                    switch($module['code']) {
-                        case 'hr':
-                            $moduleRoute = 'modules.hr.index';
-                            break;
-                        case 'accounting':
-                            $moduleRoute = 'accounting.index';
-                            break;
-                        case 'inventory':
-                            $moduleRoute = 'modules.inventory.index';
-                            break;
-                        case 'sales':
-                            $moduleRoute = 'modules.sales.index';
-                            break;
-                        case 'projects':
-                            $moduleRoute = 'modules.projects.index';
-                            break;
-                        case 'maintenance':
-                            $moduleRoute = 'modules.maintenance.index';
-                            break;
-                        default:
-                            $moduleRoute = 'modules.' . $module['code'] . '.index';
-                    }
-                @endphp
-                <a href="{{ $module['subscribed'] && $moduleRoute ? route($moduleRoute) : route('subscriptions.create', ['package' => $module['code']]) }}" 
-                   class="module">
-                    <div class="module-card">
-                        @if($module['subscribed'])
-                            <div class="module-badge">
-                                <i class="bi bi-check"></i>
-                            </div>
-                        @else
-                            <div class="module-badge locked">
-                                <i class="bi bi-lock"></i>
-                            </div>
-                        @endif
+            @if(isset($modules) && count($modules) > 0)
+                @foreach($modules as $module)
+                    @php
+                        // تحديد route لكل module
+                        $moduleRoute = null;
+                        $isSubscribed = isset($module['subscribed']) && $module['subscribed'] === true;
                         
-                        <div class="module-icon" style="background: {{ $module['color'] }};">
-                            <i class="bi {{ $module['icon'] }}"></i>
-                        </div>
-                        <div class="module-name">{{ $module['name'] }}</div>
-                    </div>
-                </a>
-            @endforeach
+                        switch($module['code']) {
+                            case 'hr':
+                                $moduleRoute = 'modules.hr.index';
+                                break;
+                            case 'accounting':
+                                $moduleRoute = 'accounting.index';
+                                break;
+                            case 'inventory':
+                                $moduleRoute = 'modules.inventory.index';
+                                break;
+                            case 'sales':
+                                $moduleRoute = 'modules.sales.index';
+                                break;
+                            case 'projects':
+                                $moduleRoute = 'modules.projects.index';
+                                break;
+                            case 'maintenance':
+                                $moduleRoute = 'modules.maintenance.index';
+                                break;
+                            default:
+                                $moduleRoute = 'modules.' . $module['code'] . '.index';
+                        }
+                    @endphp
+                    @if($moduleRoute)
+                        <a href="{{ $isSubscribed ? route($moduleRoute) : '#' }}" class="module {{ $isSubscribed ? 'subscribed' : 'not-subscribed' }}">
+                            <div class="module-card {{ $isSubscribed ? 'subscribed' : 'not-subscribed' }}">
+                                @if($isSubscribed)
+                                    <div class="module-badge subscribed">
+                                        <i class="bi bi-check-circle-fill"></i>
+                                    </div>
+                                @else
+                                    <div class="module-badge not-subscribed">
+                                        <i class="bi bi-lock-fill"></i>
+                                    </div>
+                                @endif
+                                
+                                <div class="module-icon {{ $isSubscribed ? '' : 'not-subscribed' }}" style="background: {{ $isSubscribed ? $module['color'] : '#9E9E9E' }};">
+                                    <i class="bi {{ $module['icon'] }}"></i>
+                                </div>
+                                <div class="module-name {{ $isSubscribed ? '' : 'not-subscribed' }}">{{ $module['name'] }}</div>
+                            </div>
+                        </a>
+                    @endif
+                @endforeach
+            @endif
         </div>
     </div>
 

@@ -135,7 +135,7 @@ class PackageSeeder extends Seeder
         foreach ($packages as $package) {
             Package::updateOrCreate(
                 ['code' => $package['code']],
-                $package
+                array_merge($package, ['is_active' => true])
             );
         }
     }

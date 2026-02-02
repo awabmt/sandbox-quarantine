@@ -61,13 +61,26 @@ return [
     
     /*
     |--------------------------------------------------------------------------
-    | ZATCA Settings
+    | ZATCA Settings (هيئة الزكاة والضريبة والجمارك - الفوترة الإلكترونية)
     |--------------------------------------------------------------------------
+    | المسار: Sandbox (امتثال) → Production (إنتاج) → إصدار فواتير معتمدة
+    | المراجع: https://sandbox.zatca.gov.sa/IntegrationSandbox
     */
     'zatca' => [
         'enabled' => env('ZATCA_ENABLED', false),
-        'environment' => env('ZATCA_ENVIRONMENT', 'sandbox'), // sandbox or production
-        'api_url' => env('ZATCA_API_URL', 'https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal'),
+        'environment' => env('ZATCA_ENVIRONMENT', 'sandbox'), // sandbox | production
+        'sandbox' => [
+            'base_url' => env('ZATCA_SANDBOX_URL', 'https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal'),
+            'compliance' => '/compliance',                    // POST طلب Compliance CSID (CSR + OTP)
+            'compliance_invoices' => '/compliance/invoices',  // POST اختبار الامتثال (فواتير تجريبية)
+            'production_csids' => '/production/csids',        // POST طلب Production CSID
+        ],
+        'production' => [
+            'base_url' => env('ZATCA_PRODUCTION_URL', 'https://gw-fatoora.zatca.gov.sa/e-invoicing/core'),
+            'clearance_single' => '/invoices/clearance/single', // POST فاتورة ضريبية B2B
+            'reporting_single' => '/invoices/reporting/single',  // POST فاتورة مبسطة B2C
+        ],
+        'api_url' => env('ZATCA_API_URL', 'https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal'), // للتوافق مع الكود القديم
     ],
 ];
 

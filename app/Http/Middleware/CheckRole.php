@@ -6,6 +6,13 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * RBAC Middleware (Role-Based Access Control)
+ * 
+ * حسب المواصفات في MERP.1.2026.md:
+ * - يتحقق من صلاحية المستخدم للعملية المطلوبة
+ * - يجب أن يكون بعد TenantContext و Auth و TenantMiddleware و CheckModuleEnabled
+ */
 class CheckRole
 {
     /**

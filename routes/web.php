@@ -77,9 +77,15 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middl
 
 // ===================================
 // لوحة التحكم (Dashboard) - محمية
+// حسب المواصفات MERP.1.2026.md: TenantContext → Auth → TenantMiddleware → CheckModuleEnabled → RBAC
 // ===================================
-Route::middleware(['auth', 'App\Http\Middleware\TenantMiddleware'])->group(function () {
+Route::middleware(['tenant.context', 'auth', 'tenant'])->group(function () {
     
+    // إضافة عميل سريع - مسار صريح قبل أي مسارات أخرى لتجنب 404
+    Route::post('/accounting/customers/quick-add', [\App\Http\Controllers\Modules\AccountingController::class, 'storeCustomerQuick'])
+        ->middleware('module.enabled:accounting')
+        ->name('accounting.customers.quick-add');
+
     // Launcher - صفحة اختيار البرامج
     Route::get('/launcher', [\App\Http\Controllers\LauncherController::class, 'index'])->name('launcher');
     
@@ -92,10 +98,22 @@ Route::middleware(['auth', 'App\Http\Middleware\TenantMiddleware'])->group(funct
     Route::post('/profile/password', [DashboardController::class, 'changePassword'])->name('profile.password');
     
     // إعدادات الحساب (للمالك فقط)
-    Route::middleware('App\Http\Middleware\CheckRole:owner')->group(function () {
+    Route::middleware('rbac:owner')->group(function () {
         Route::get('/settings', [DashboardController::class, 'settings'])->name('settings');
         Route::post('/settings', [DashboardController::class, 'updateSettings'])->name('settings.update');
     });
+
+    // ZATCA / إعدادات الضريبة - للمالك والمدير والمحاسب
+    Route::middleware('rbac:owner,admin,accountant')->group(function () {
+        Route::get('/settings/zatca', [\App\Http\Controllers\Settings\ZatcaController::class, 'index'])->name('settings.zatca');
+        Route::post('/settings/zatca/generate-csr', [\App\Http\Controllers\Settings\ZatcaController::class, 'generateCsr'])->name('settings.zatca.generate-csr');
+        Route::post('/settings/zatca/submit-otp', [\App\Http\Controllers\Settings\ZatcaController::class, 'submitOtp'])->name('settings.zatca.submit-otp');
+        Route::post('/settings/zatca/request-production', [\App\Http\Controllers\Settings\ZatcaController::class, 'requestProduction'])->name('settings.zatca.request-production');
+    });
+
+    // إعادة توجيه إلى صفحة إعدادات الضريبة/ZATCA
+    Route::redirect('/accounting/zatca-setup', '/settings/zatca');
+    Route::redirect('/settings/tax', '/settings/zatca');
     
     // ===================================
     // الاشتراكات
@@ -113,7 +131,7 @@ Route::middleware(['auth', 'App\Http\Middleware\TenantMiddleware'])->group(funct
     // ===================================
     // إدارة المستخدمين (للمدير والمالك)
     // ===================================
-    Route::middleware('App\Http\Middleware\CheckRole:owner,admin')->prefix('users')->name('users.')->group(function () {
+    Route::middleware('rbac:owner,admin')->prefix('users')->name('users.')->group(function () {
         Route::get('/', [UserManagementController::class, 'index'])->name('index');
         Route::get('/create', [UserManagementController::class, 'create'])->name('create');
         Route::post('/', [UserManagementController::class, 'store'])->name('store');
@@ -132,11 +150,22 @@ Route::middleware(['auth', 'App\Http\Middleware\TenantMiddleware'])->group(funct
     Route::prefix('accounting')->name('accounting.')->group(function () {
         Route::get('/', [\App\Http\Controllers\Modules\AccountingController::class, 'index'])->name('index');
         Route::get('/chart-of-accounts', [\App\Http\Controllers\Modules\AccountingController::class, 'chartOfAccounts'])->name('chart-of-accounts');
+        Route::post('/chart-of-accounts/seed-trial', [\App\Http\Controllers\Modules\AccountingController::class, 'seedTrialAccounts'])->name('chart-of-accounts.seed-trial');
+        Route::get('/chart-of-accounts/seed-module', [\App\Http\Controllers\Modules\AccountingController::class, 'seedAccountingModule'])->name('chart-of-accounts.seed-module');
+
+        Route::get('/tax-settings', [\App\Http\Controllers\Domain\Accounting\TaxSettingsController::class, 'index'])->name('tax-settings');
+        Route::post('/tax-settings', [\App\Http\Controllers\Domain\Accounting\TaxSettingsController::class, 'store'])->name('tax-settings.store');
+        Route::post('/tax-settings/rates', [\App\Http\Controllers\Domain\Accounting\TaxSettingsController::class, 'storeRate'])->name('tax-settings.rates.store');
+
+        Route::get('/settings/account-mapping', [\App\Http\Controllers\Settings\AccountingSettingsController::class, 'accountMappingIndex'])->name('settings.account-mapping');
+        Route::post('/settings/account-mapping', [\App\Http\Controllers\Settings\AccountingSettingsController::class, 'accountMappingSave'])->name('settings.account-mapping.save');
+
+        Route::resource('customers', \App\Http\Controllers\Domain\Sales\CustomerController::class)->names('customers');
         Route::post('/accounts', [\App\Http\Controllers\Modules\AccountingController::class, 'createAccount'])->name('accounts.create');
+        Route::post('/accounts/cleanup-deleted', [\App\Http\Controllers\Modules\AccountingController::class, 'cleanupDeletedAccounts'])->name('accounts.cleanup-deleted');
         Route::put('/accounts/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'updateAccount'])->name('accounts.update');
         Route::delete('/accounts/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'deleteAccount'])->name('accounts.delete');
         Route::patch('/accounts/{id}/toggle', [\App\Http\Controllers\Modules\AccountingController::class, 'toggleAccount'])->name('accounts.toggle');
-        
         Route::get('/journal-entries', [\App\Http\Controllers\Modules\AccountingController::class, 'journalEntries'])->name('journal-entries');
         Route::get('/journal-entries/create', [\App\Http\Controllers\Modules\AccountingController::class, 'createJournalEntry'])->name('journal-entry.create');
         Route::post('/journal-entries', [\App\Http\Controllers\Modules\AccountingController::class, 'storeJournalEntry'])->name('journal-entry.store');
@@ -149,6 +178,9 @@ Route::middleware(['auth', 'App\Http\Middleware\TenantMiddleware'])->group(funct
         
         Route::get('/general-ledger', [\App\Http\Controllers\Modules\AccountingController::class, 'generalLedger'])->name('general-ledger');
         Route::get('/trial-balance', [\App\Http\Controllers\Modules\AccountingController::class, 'trialBalance'])->name('trial-balance');
+        Route::get('/financial-reports/balance-sheet', [\App\Http\Controllers\Modules\AccountingController::class, 'balanceSheet'])->name('financial-reports.balance-sheet');
+        Route::get('/financial-reports/income-statement', [\App\Http\Controllers\Modules\AccountingController::class, 'incomeStatement'])->name('financial-reports.income-statement');
+        Route::get('/financial-reports/cash-flow-statement', [\App\Http\Controllers\Modules\AccountingController::class, 'cashFlowStatement'])->name('financial-reports.cash-flow-statement');
         Route::get('/financial-reports', [\App\Http\Controllers\Modules\AccountingController::class, 'financialReports'])->name('financial-reports');
         
         // Payment Vouchers (سندات الصرف)
@@ -195,9 +227,10 @@ Route::middleware(['auth', 'App\Http\Middleware\TenantMiddleware'])->group(funct
         Route::get('/sales-invoices/create', [\App\Http\Controllers\Modules\AccountingController::class, 'createSalesInvoice'])->name('sales-invoice.create');
         Route::post('/sales-invoices', [\App\Http\Controllers\Modules\AccountingController::class, 'storeSalesInvoice'])->name('sales-invoice.store');
         Route::get('/sales-invoices/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'showSalesInvoice'])->name('sales-invoice.show');
+        Route::get('/sales-invoices/{id}/print', [\App\Http\Controllers\Modules\AccountingController::class, 'printSalesInvoice'])->name('sales-invoice.print');
         Route::post('/sales-invoices/{id}/issue', [\App\Http\Controllers\Modules\AccountingController::class, 'issueSalesInvoice'])->name('sales-invoice.issue');
         Route::delete('/sales-invoices/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'deleteSalesInvoice'])->name('sales-invoice.delete');
-    })->middleware(['auth', 'App\Http\Middleware\TenantMiddleware', 'App\Http\Middleware\CheckSubscription:accounting']);
+    })->middleware(['tenant.context', 'auth', 'tenant', 'module.enabled:accounting']);
     
     // ===================================
     // البرامج (Modules)
@@ -308,75 +341,8 @@ Route::middleware(['auth', 'App\Http\Middleware\TenantMiddleware'])->group(funct
         // HR Alias Route (for backward compatibility - removed duplicate)
         // The modules.hr.index route is now defined explicitly above
         
-        // الحسابات
-        Route::prefix('accounting')->name('accounting.')->group(function () {
-            // Dashboard (Main route)
-            Route::get('/', [\App\Http\Controllers\Modules\AccountingController::class, 'index'])->name('index');
-            
-            // Chart of Accounts
-            Route::get('/chart-of-accounts', [\App\Http\Controllers\Modules\AccountingController::class, 'chartOfAccounts'])->name('chart-of-accounts');
-            Route::post('/accounts', [\App\Http\Controllers\Modules\AccountingController::class, 'createAccount'])->name('accounts.create');
-            Route::put('/accounts/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'updateAccount'])->name('accounts.update');
-            Route::delete('/accounts/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'deleteAccount'])->name('accounts.delete');
-            
-            // Journal Entries
-            Route::get('/journal-entries', [\App\Http\Controllers\Modules\AccountingController::class, 'journalEntries'])->name('journal-entries');
-            Route::get('/journal-entries/create', [\App\Http\Controllers\Modules\AccountingController::class, 'createJournalEntry'])->name('journal-entry.create');
-            Route::post('/journal-entries', [\App\Http\Controllers\Modules\AccountingController::class, 'storeJournalEntry'])->name('journal-entry.store');
-            Route::get('/journal-entries/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'showJournalEntry'])->name('journal-entry.show');
-            Route::get('/journal-entries/{id}/edit', [\App\Http\Controllers\Modules\AccountingController::class, 'editJournalEntry'])->name('journal-entry.edit');
-            Route::put('/journal-entries/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'updateJournalEntry'])->name('journal-entry.update');
-            Route::post('/journal-entries/{id}/post', [\App\Http\Controllers\Modules\AccountingController::class, 'postJournalEntry'])->name('journal-entry.post');
-            Route::post('/journal-entries/{id}/reverse', [\App\Http\Controllers\Modules\AccountingController::class, 'reverseJournalEntry'])->name('journal-entry.reverse');
-            
-            // General Ledger
-            Route::get('/general-ledger', [\App\Http\Controllers\Modules\AccountingController::class, 'generalLedger'])->name('general-ledger');
-            
-            // Trial Balance
-            Route::get('/trial-balance', [\App\Http\Controllers\Modules\AccountingController::class, 'trialBalance'])->name('trial-balance');
-            
-            // Financial Reports
-            Route::get('/financial-reports', [\App\Http\Controllers\Modules\AccountingController::class, 'financialReports'])->name('financial-reports');
-            
-            // Payment Vouchers (سندات الصرف)
-            Route::get('/payment-vouchers', [\App\Http\Controllers\Modules\AccountingController::class, 'paymentVouchers'])->name('payment-vouchers');
-            Route::get('/payment-vouchers/create', [\App\Http\Controllers\Modules\AccountingController::class, 'createPaymentVoucher'])->name('payment-voucher.create');
-            Route::post('/payment-vouchers', [\App\Http\Controllers\Modules\AccountingController::class, 'storePaymentVoucher'])->name('payment-voucher.store');
-            Route::get('/payment-vouchers/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'showPaymentVoucher'])->name('payment-voucher.show');
-            Route::post('/payment-vouchers/{id}/approve', [\App\Http\Controllers\Modules\AccountingController::class, 'approvePaymentVoucher'])->name('payment-voucher.approve');
-            Route::post('/payment-vouchers/{id}/post', [\App\Http\Controllers\Modules\AccountingController::class, 'postPaymentVoucher'])->name('payment-voucher.post');
-            Route::get('/payment-vouchers/{id}/edit', [\App\Http\Controllers\Modules\AccountingController::class, 'editPaymentVoucher'])->name('payment-voucher.edit');
-            Route::put('/payment-vouchers/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'updatePaymentVoucher'])->name('payment-voucher.update');
-            Route::delete('/payment-vouchers/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'deletePaymentVoucher'])->name('payment-voucher.delete');
-            
-            // Receipt Vouchers (سندات القبض)
-            Route::get('/receipt-vouchers', [\App\Http\Controllers\Modules\AccountingController::class, 'receiptVouchers'])->name('receipt-vouchers');
-            Route::get('/receipt-vouchers/create', [\App\Http\Controllers\Modules\AccountingController::class, 'createReceiptVoucher'])->name('receipt-voucher.create');
-            Route::post('/receipt-vouchers', [\App\Http\Controllers\Modules\AccountingController::class, 'storeReceiptVoucher'])->name('receipt-voucher.store');
-            Route::get('/receipt-vouchers/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'showReceiptVoucher'])->name('receipt-voucher.show');
-            Route::post('/receipt-vouchers/{id}/approve', [\App\Http\Controllers\Modules\AccountingController::class, 'approveReceiptVoucher'])->name('receipt-voucher.approve');
-            Route::post('/receipt-vouchers/{id}/post', [\App\Http\Controllers\Modules\AccountingController::class, 'postReceiptVoucher'])->name('receipt-voucher.post');
-            Route::get('/receipt-vouchers/{id}/edit', [\App\Http\Controllers\Modules\AccountingController::class, 'editReceiptVoucher'])->name('receipt-voucher.edit');
-            Route::put('/receipt-vouchers/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'updateReceiptVoucher'])->name('receipt-voucher.update');
-            Route::delete('/receipt-vouchers/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'deleteReceiptVoucher'])->name('receipt-voucher.delete');
-            
-            // Petty Cash (الصندوق الصغير)
-            Route::get('/petty-cash', [\App\Http\Controllers\Modules\AccountingController::class, 'pettyCash'])->name('petty-cash');
-            Route::get('/petty-cash/create', [\App\Http\Controllers\Modules\AccountingController::class, 'createPettyCash'])->name('petty-cash.create');
-            Route::post('/petty-cash', [\App\Http\Controllers\Modules\AccountingController::class, 'storePettyCash'])->name('petty-cash.store');
-            Route::get('/petty-cash/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'showPettyCash'])->name('petty-cash.show');
-            Route::post('/petty-cash/{id}/approve', [\App\Http\Controllers\Modules\AccountingController::class, 'approvePettyCash'])->name('petty-cash.approve');
-            Route::post('/petty-cash/{id}/post', [\App\Http\Controllers\Modules\AccountingController::class, 'postPettyCash'])->name('petty-cash.post');
-            Route::get('/petty-cash/{id}/edit', [\App\Http\Controllers\Modules\AccountingController::class, 'editPettyCash'])->name('petty-cash.edit');
-            Route::put('/petty-cash/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'updatePettyCash'])->name('petty-cash.update');
-            Route::delete('/petty-cash/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'deletePettyCash'])->name('petty-cash.delete');
-            
-            // Bank Reconciliation (التسوية البنكية)
-            Route::get('/bank-reconciliation', [\App\Http\Controllers\Modules\AccountingController::class, 'bankReconciliation'])->name('bank-reconciliation');
-            Route::get('/bank-reconciliation/create', [\App\Http\Controllers\Modules\AccountingController::class, 'createBankReconciliation'])->name('bank-reconciliation.create');
-            Route::post('/bank-reconciliation', [\App\Http\Controllers\Modules\AccountingController::class, 'storeBankReconciliation'])->name('bank-reconciliation.store');
-            Route::get('/bank-reconciliation/{id}', [\App\Http\Controllers\Modules\AccountingController::class, 'showBankReconciliation'])->name('bank-reconciliation.show');
-        });
+        // ملاحظة: الـ routes الخاصة بالحسابات (Accounting) موجودة في السطر 133
+        // وليست هنا لتجنب التكرار والمشاكل في الـ URLs
         
         // المخزون
         Route::get('/inventory', [\App\Http\Controllers\Modules\InventoryController::class, 'index'])->name('inventory');

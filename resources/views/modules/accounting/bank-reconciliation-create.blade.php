@@ -19,7 +19,7 @@
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">{{ app()->getLocale() === 'ar' ? 'حساب البنك' : 'Bank Account' }} <span class="text-danger">*</span></label>
-                            <select name="bank_account_id" class="form-select @error('bank_account_id') is-invalid @enderror" required>
+                            <select name="bank_account_id" class="form-select select-searchable @error('bank_account_id') is-invalid @enderror" required>
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                 @foreach($bankAccounts as $account)
                                     <option value="{{ $account->id }}" {{ old('bank_account_id') == $account->id ? 'selected' : '' }}>

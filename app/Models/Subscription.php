@@ -70,6 +70,9 @@ class Subscription extends Model
      */
     public function isActive(): bool
     {
+        if (!$this->end_date) {
+            return false;
+        }
         return $this->status === 'active' && $this->end_date > now();
     }
 
@@ -86,10 +89,19 @@ class Subscription extends Model
      */
     public function daysRemaining(): int
     {
+        if (!$this->end_date) {
+            return 0;
+        }
+        
         if ($this->end_date <= now()) {
             return 0;
         }
-        return now()->diffInDays($this->end_date);
+        
+        try {
+            return now()->diffInDays($this->end_date);
+        } catch (\Exception $e) {
+            return 0;
+        }
     }
 
     /**

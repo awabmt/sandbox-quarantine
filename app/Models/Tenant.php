@@ -14,6 +14,7 @@ class Tenant extends Model
 
     protected $fillable = [
         'name',
+        'legal_name',
         'subdomain',
         'company_code',
         'email',
@@ -22,14 +23,23 @@ class Tenant extends Model
         'city',
         'country',
         'tax_number',
+        'vat_number',
         'cr_number',
         'logo',
         'status',
+        'zatca_status',
+        'zatca_csr_generated_at',
+        'zatca_compliance_requested_at',
+        'zatca_production_requested_at',
+        'zatca_last_error_message',
         'settings',
     ];
 
     protected $casts = [
         'settings' => 'array',
+        'zatca_csr_generated_at' => 'datetime',
+        'zatca_compliance_requested_at' => 'datetime',
+        'zatca_production_requested_at' => 'datetime',
     ];
 
     /**
@@ -57,6 +67,30 @@ class Tenant extends Model
     }
 
     /**
+     * أجهزة ZATCA (EGS) للشركة
+     */
+    public function zatcaDevices(): HasMany
+    {
+        return $this->hasMany(ZatcaDevice::class, 'tenant_id');
+    }
+
+    /**
+     * هل الشركة مربوطة بـ ZATCA للإنتاج؟
+     */
+    public function isZatcaProduction(): bool
+    {
+        return $this->zatca_status === 'production';
+    }
+
+    /**
+     * هل الشركة جاهزة لإصدار فواتير ZATCA (compliance في sandbox أو production)؟
+     */
+    public function isZatcaReadyForInvoicing(): bool
+    {
+        return in_array($this->zatca_status, ['compliance', 'production']);
+    }
+
+    /**
      * مالك الحساب
      */
     public function owner()
@@ -72,6 +106,7 @@ class Tenant extends Model
         return $this->subscriptions()
             ->whereHas('package', fn($q) => $q->where('code', $packageCode))
             ->where('status', 'active')
+            ->whereNotNull('end_date')
             ->where('end_date', '>', now())
             ->exists();
     }
@@ -83,6 +118,7 @@ class Tenant extends Model
     {
         return $this->subscriptions()
             ->where('status', 'active')
+            ->whereNotNull('end_date')
             ->where('end_date', '>', now());
     }
 

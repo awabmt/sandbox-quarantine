@@ -67,10 +67,13 @@ class Kernel extends HttpKernel
         'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
         
-        // MERP Custom Middleware
+        // MERP Custom Middleware (حسب المواصفات MERP.1.2026.md)
+        'tenant.context' => \App\Core\Http\Middleware\TenantContext::class,
         'tenant' => \App\Core\Http\Middleware\TenantMiddleware::class,
-        'subscription' => \App\Http\Middleware\CheckSubscription::class,
-        'role' => \App\Http\Middleware\CheckRole::class,
+        'module.enabled' => \App\Http\Middleware\CheckSubscription::class, // CheckModuleEnabled
+        'rbac' => \App\Http\Middleware\CheckRole::class, // RBAC
+        'subscription' => \App\Http\Middleware\CheckSubscription::class, // للتوافق مع الكود القديم
+        'role' => \App\Http\Middleware\CheckRole::class, // للتوافق مع الكود القديم
         'locale' => \App\Http\Middleware\SetLocale::class,
     ];
 }

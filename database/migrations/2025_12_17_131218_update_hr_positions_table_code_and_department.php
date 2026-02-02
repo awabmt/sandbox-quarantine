@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
@@ -11,9 +12,21 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('hr_positions', function (Blueprint $table) {
+        // Check if unique constraint on code exists before dropping
+        $indexes = DB::select("SHOW INDEXES FROM hr_positions WHERE Column_name = 'code' AND Non_unique = 0");
+        Schema::table('hr_positions', function (Blueprint $table) use ($indexes) {
             // Drop existing unique constraint on code if exists
-            $table->dropUnique(['code']);
+            if (!empty($indexes)) {
+                try {
+                    $table->dropUnique(['code']);
+                } catch (\Exception $e) {
+                    try {
+                        $table->dropUnique('hr_positions_code_unique');
+                    } catch (\Exception $e2) {
+                        // Index might not exist, continue
+                    }
+                }
+            }
             
             // Make department_id nullable
             $table->uuid('department_id')->nullable()->change();

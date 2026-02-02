@@ -52,7 +52,7 @@
                             <div class="row">
                                 <div class="col-md-4">
                                     <label class="form-label">{{ app()->getLocale() === 'ar' ? 'الحساب' : 'Account' }} <span class="text-danger">*</span></label>
-                                    <select name="lines[0][account_id]" class="form-select" required>
+                                    <select name="lines[0][account_id]" class="form-select select-searchable" required>
                                         <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                         @foreach($accounts as $account)
                                             <option value="{{ $account->id }}">{{ $account->code }} - {{ $account->name }}</option>
@@ -121,6 +121,13 @@
         const newLine = linesContainer.children[0].cloneNode(true);
         newLine.setAttribute('data-line', lineIndex);
         newLine.querySelectorAll('input, select').forEach(input => {
+            const wrapper = input.closest('.select-search-wrapper');
+            if (wrapper) {
+                const searchInput = wrapper.querySelector('.select-search-input');
+                if (searchInput) searchInput.value = '';
+                const sel = wrapper.querySelector('select');
+                if (sel) [].forEach.call(sel.options, opt => { opt.hidden = false; });
+            }
             const name = input.name;
             if (name) {
                 input.name = name.replace(/\[0\]/g, `[${lineIndex}]`);

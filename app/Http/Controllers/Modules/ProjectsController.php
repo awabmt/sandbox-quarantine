@@ -9,8 +9,9 @@ class ProjectsController extends Controller
 {
     public function __construct()
     {
-        $this->middleware(['auth', 'App\Http\Middleware\TenantMiddleware']);
-        $this->middleware('App\Http\Middleware\CheckSubscription:projects');
+        // حسب المواصفات MERP.1.2026.md: TenantContext → Auth → TenantMiddleware
+        $this->middleware(['tenant.context', 'auth', 'tenant']);
+        $this->middleware('module.enabled:projects');
     }
 
     public function index()

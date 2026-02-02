@@ -6,6 +6,7 @@ use App\Models\Package;
 use App\Models\Payment;
 use App\Models\Subscription;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class SubscriptionController extends Controller
 {
@@ -118,13 +119,16 @@ class SubscriptionController extends Controller
             abort(403);
         }
 
-        // تفعيل الاشتراك
+        // حساب تاريخ الانتهاء
+        $endDate = $subscription->billing_cycle === 'yearly' 
+            ? now()->addYear() 
+            : now()->addMonth();
+
+        // تفعيل الاشتراك - التأكد من تعيين جميع الحقول المطلوبة
         $subscription->update([
             'status' => 'active',
             'start_date' => now(),
-            'end_date' => $subscription->billing_cycle === 'yearly' 
-                ? now()->addYear() 
-                : now()->addMonth(),
+            'end_date' => $endDate,
             'transaction_id' => 'TXN-' . strtoupper(uniqid()),
         ]);
 
@@ -132,6 +136,20 @@ class SubscriptionController extends Controller
         $subscription->payments()->update([
             'status' => 'completed',
             'transaction_id' => $subscription->transaction_id,
+        ]);
+
+        // إعادة تحميل الاشتراك للتأكد من الحصول على البيانات المحدثة
+        $subscription->refresh();
+        $subscription->load('package');
+
+        // Log للتحقق من نجاح التفعيل
+        \Log::info('[Subscription] Activated successfully', [
+            'subscription_id' => $subscription->id,
+            'tenant_id' => $tenant->id,
+            'package_code' => $subscription->package->code ?? 'N/A',
+            'status' => $subscription->status,
+            'start_date' => $subscription->start_date?->format('Y-m-d H:i:s'),
+            'end_date' => $subscription->end_date?->format('Y-m-d H:i:s'),
         ]);
 
         // توجيه المالك إلى Dashboard، والموظفين إلى Launcher

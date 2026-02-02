@@ -19,7 +19,7 @@
                 <form method="GET" class="row g-3 mb-4">
                     <div class="col-md-3">
                         <label class="form-label">{{ app()->getLocale() === 'ar' ? 'الحساب' : 'Account' }}</label>
-                        <select name="account_id" class="form-select">
+                        <select name="account_id" class="form-select select-searchable">
                             <option value="">{{ app()->getLocale() === 'ar' ? 'جميع الحسابات' : 'All Accounts' }}</option>
                             @foreach($accounts as $account)
                                 <option value="{{ $account->id }}" {{ request('account_id') == $account->id ? 'selected' : '' }}>

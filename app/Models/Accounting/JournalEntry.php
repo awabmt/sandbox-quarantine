@@ -24,6 +24,8 @@ class JournalEntry extends Model
         'entry_date',
         'reference',
         'description',
+        'source_type',
+        'source_id',
         'total_debit',
         'total_credit',
         'status', // مسودة، مراجع، ملغى

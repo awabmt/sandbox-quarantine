@@ -13,6 +13,15 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // RLS (Row Level Security) is PostgreSQL-only feature
+        // Skip this migration if using MySQL/MariaDB
+        if (DB::getDriverName() !== 'pgsql') {
+            \Log::info('[CorePlatform][RLS] Skipping RLS setup - not using PostgreSQL', [
+                'driver' => DB::getDriverName(),
+            ]);
+            return;
+        }
+
         // Enable pgcrypto extension
         DB::statement('CREATE EXTENSION IF NOT EXISTS pgcrypto');
 
@@ -87,6 +96,12 @@ return new class extends Migration
      */
     public function down(): void
     {
+        // RLS (Row Level Security) is PostgreSQL-only feature
+        // Skip this migration if using MySQL/MariaDB
+        if (DB::getDriverName() !== 'pgsql') {
+            return;
+        }
+
         $tables = [
             'users',
             'subscriptions',

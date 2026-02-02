@@ -108,8 +108,13 @@ class User extends Authenticatable
             return false;
         }
         
-        // المالك له صلاحية كاملة
+        // المالك له صلاحية كاملة إذا كان هناك اشتراك نشط
         if ($this->isOwner()) {
+            return $this->tenant->isSubscribedTo($packageCode);
+        }
+
+        // المدير له صلاحية كاملة أيضاً
+        if ($this->isAdmin()) {
             return $this->tenant->isSubscribedTo($packageCode);
         }
 

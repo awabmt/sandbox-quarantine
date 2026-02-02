@@ -19,6 +19,7 @@ class Invoice extends Model
 
     protected $fillable = [
         'tenant_id',
+        'customer_id',
         'invoice_number',
         'invoice_date',
         'due_date',
@@ -75,6 +76,11 @@ class Invoice extends Model
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\Customer::class);
     }
 
     /**

@@ -47,6 +47,26 @@
         {{ app()->getLocale() === 'ar' ? 'الإعدادات' : 'Settings' }}
     </h1>
 
+    @if(auth()->user()->isOwner() || in_array(auth()->user()->role, ['admin', 'accountant']))
+    <!-- ZATCA - الفوترة الإلكترونية -->
+    <div class="card shadow mb-4">
+        <div class="card-header py-3 d-flex justify-content-between align-items-center" style="background: linear-gradient(135deg, #f8fafc 0%, #fff 100%);">
+            <h6 class="m-0 font-weight-bold" style="color: #17a2b8;">
+                <i class="bi bi-shield-check me-2"></i>
+                {{ app()->getLocale() === 'ar' ? 'ربط ZATCA - الفوترة الإلكترونية' : 'ZATCA E-Invoicing' }}
+            </h6>
+            <a href="{{ url('/settings/zatca') }}" class="btn btn-outline-primary btn-sm">
+                {{ app()->getLocale() === 'ar' ? 'إعداد ZATCA' : 'ZATCA Setup' }}
+            </a>
+        </div>
+        <div class="card-body">
+            <p class="text-muted small mb-0">
+                {{ app()->getLocale() === 'ar' ? 'ربط شركتك مع هيئة الزكاة والضريبة والجمارك لإصدار فواتير إلكترونية معتمدة.' : 'Connect your company with ZATCA to issue compliant e-invoices.' }}
+            </p>
+        </div>
+    </div>
+    @endif
+
     <!-- Company Settings -->
     <div class="card shadow mb-4">
         <div class="card-header py-3">

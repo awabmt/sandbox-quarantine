@@ -16,7 +16,8 @@ use App\Http\Controllers\Api\EmployeeMobileController;
 */
 
 // Protected API routes with tenant isolation
-Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
+// حسب المواصفات MERP.1.2026.md: TenantContext → Auth → TenantMiddleware
+Route::middleware(['tenant.context', 'auth:sanctum', 'tenant'])->group(function () {
     Route::get('/user', function (Request $request) {
         return $request->user();
     });
@@ -42,7 +43,8 @@ Route::prefix('mobile/employee')->name('api.mobile.employee.')->group(function (
     Route::post('/login', [EmployeeMobileController::class, 'login'])->name('login');
     
     // Protected routes (require authentication + tenant isolation)
-    Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
+    // حسب المواصفات MERP.1.2026.md: TenantContext → Auth → TenantMiddleware
+    Route::middleware(['tenant.context', 'auth:sanctum', 'tenant'])->group(function () {
         Route::get('/profile', [EmployeeMobileController::class, 'profile'])->name('profile');
         Route::post('/attendance/check', [EmployeeMobileController::class, 'checkAttendance'])->name('attendance.check');
         Route::get('/attendance/records', [EmployeeMobileController::class, 'attendanceRecords'])->name('attendance.records');

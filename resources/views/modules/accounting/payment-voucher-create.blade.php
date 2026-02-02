@@ -43,7 +43,7 @@
                                     </a>
                                 </div>
                             @endif
-                            <select name="debit_account_id" class="form-select @error('debit_account_id') is-invalid @enderror" {{ $cashAccounts->isEmpty() ? 'disabled' : 'required' }}>
+                            <select name="debit_account_id" class="form-select select-searchable @error('debit_account_id') is-invalid @enderror" {{ $cashAccounts->isEmpty() ? 'disabled' : 'required' }}>
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                 @foreach($cashAccounts as $account)
                                     <option value="{{ $account->id }}" {{ old('debit_account_id') == $account->id ? 'selected' : '' }}>
@@ -66,7 +66,7 @@
                                     </a>
                                 </div>
                             @endif
-                            <select name="credit_account_id" class="form-select @error('credit_account_id') is-invalid @enderror" {{ $expenseAccounts->isEmpty() ? 'disabled' : 'required' }}>
+                            <select name="credit_account_id" class="form-select select-searchable @error('credit_account_id') is-invalid @enderror" {{ $expenseAccounts->isEmpty() ? 'disabled' : 'required' }}>
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الحساب' : 'Select Account' }}</option>
                                 @foreach($expenseAccounts as $account)
                                     <option value="{{ $account->id }}" {{ old('credit_account_id') == $account->id ? 'selected' : '' }}>

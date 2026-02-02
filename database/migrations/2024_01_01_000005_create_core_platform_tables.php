@@ -11,8 +11,9 @@ return new class extends Migration
      */
     public function up(): void
     {
-        // Subscriptions table
-        Schema::create('subscriptions', function (Blueprint $table) {
+        // Subscriptions table (skip if already exists - created by 2024_01_01_000003_create_subscriptions_table)
+        if (!Schema::hasTable('subscriptions')) {
+            Schema::create('subscriptions', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->uuid('tenant_id');
             $table->string('plan_name');
@@ -24,10 +25,12 @@ return new class extends Migration
 
             $table->foreign('tenant_id')->references('id')->on('tenants')->onDelete('restrict');
             $table->index(['tenant_id', 'status']);
-        });
+            });
+        }
 
-        // Payments table
-        Schema::create('payments', function (Blueprint $table) {
+        // Payments table (skip if already exists - created by 2024_01_01_000005_create_payments_table)
+        if (!Schema::hasTable('payments')) {
+            Schema::create('payments', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->uuid('tenant_id');
             $table->uuid('subscription_id')->nullable();
@@ -43,7 +46,8 @@ return new class extends Migration
             $table->foreign('tenant_id')->references('id')->on('tenants')->onDelete('restrict');
             $table->foreign('subscription_id')->references('id')->on('subscriptions')->onDelete('set null');
             $table->index(['tenant_id', 'status']);
-        });
+            });
+        }
 
         // HR Departments table
         Schema::create('hr_departments', function (Blueprint $table) {

@@ -9,6 +9,9 @@ class DashboardController extends Controller
 {
     public function __construct()
     {
+        // حسب المواصفات MERP.1.2026.md: TenantContext → Auth → TenantMiddleware
+        $this->middleware(['tenant.context', 'auth', 'tenant']);
+        
         // تقييد الوصول للمالك فقط
         $this->middleware(function ($request, $next) {
             $user = auth()->user();
@@ -28,22 +31,33 @@ class DashboardController extends Controller
         $tenant = app('tenant');
         $user = auth()->user();
 
-        // جميع الباقات
-        $packages = Package::active()->ordered()->get();
+        // جميع الباقات (النشطة وغير النشطة)
+        $packages = Package::ordered()->get();
+        
+        // إذا لم توجد باقات، احصل على جميع الباقات بدون فلتر
+        if ($packages->isEmpty()) {
+            $packages = Package::all();
+        }
 
         // الاشتراكات النشطة
         $activeSubscriptions = $tenant->subscriptions()
             ->with('package')
             ->where('status', 'active')
+            ->whereNotNull('end_date')
             ->where('end_date', '>', now())
             ->get()
             ->keyBy('package_id');
 
         // إضافة حالة الاشتراك لكل باقة
         $packages = $packages->map(function ($package) use ($activeSubscriptions) {
-            $subscription = $activeSubscriptions->get($package->id);
-            $package->is_subscribed = (bool) $subscription;
-            $package->subscription = $subscription;
+            try {
+                $subscription = $activeSubscriptions->get($package->id);
+                $package->is_subscribed = (bool) $subscription;
+                $package->subscription = $subscription;
+            } catch (\Exception $e) {
+                $package->is_subscribed = false;
+                $package->subscription = null;
+            }
             return $package;
         });
 

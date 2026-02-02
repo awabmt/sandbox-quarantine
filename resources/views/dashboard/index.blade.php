@@ -93,64 +93,114 @@
     </a>
 </div>
 
-<div class="row g-3">
-    @foreach($packages as $package)
-        <div class="col-md-6 col-lg-4">
-            <div class="module-card-simple {{ !$package->is_subscribed ? 'locked' : '' }}">
-                @if($package->is_subscribed)
-                    <span class="module-badge-simple active">
-                        <i class="bi bi-check-circle-fill me-1"></i> 
-                        {{ app()->getLocale() === 'ar' ? 'مفعّل' : 'Active' }}
-                    </span>
-                @else
-                    <span class="module-badge-simple locked">
-                        <i class="bi bi-lock-fill me-1"></i> 
-                        {{ app()->getLocale() === 'ar' ? 'غير مفعّل' : 'Locked' }}
-                    </span>
-                @endif
-                
-                <div class="module-icon-simple" style="background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%);">
-                    <i class="bi {{ $package->icon }}"></i>
-                </div>
-                
-                <h5 class="module-name-simple">{{ $package->localized_name }}</h5>
-                <p class="module-desc-simple">{{ \Illuminate\Support\Str::limit($package->localized_description, 60) }}</p>
-                
-                @if($package->is_subscribed)
-                    @php
-                        $daysLeft = $package->subscription->daysRemaining();
-                    @endphp
-                    <div class="module-status-simple">
-                        <i class="bi bi-clock-history me-2"></i>
-                        <span>{{ app()->getLocale() === 'ar' ? "متبقي $daysLeft يوم" : "$daysLeft days left" }}</span>
-                    </div>
-                    @php
-                        $routeName = 'modules.' . $package->code;
-                        if ($package->code === 'hr') {
-                            $routeName = 'modules.hr.index';
-                        }
-                        if ($package->code === 'accounting') {
-                            $routeName = 'accounting.index';
-                        }
-                    @endphp
-                    <a href="{{ route($routeName) }}" class="btn-module-simple">
-                        <span>{{ app()->getLocale() === 'ar' ? 'فتح البرنامج' : 'Open Module' }}</span>
-                        <i class="bi bi-box-arrow-in-right"></i>
-                    </a>
-                @else
-                    <div class="module-price-simple">
-                        <span class="price-amount-simple">{{ number_format($package->price_monthly) }}</span>
-                        <span class="price-currency-simple">{{ app()->getLocale() === 'ar' ? 'ر.س/شهرياً' : 'SAR/month' }}</span>
-                    </div>
-                    <a href="{{ route('subscriptions.create', ['package' => $package->code]) }}" class="btn-module-outline-simple">
-                        <i class="bi bi-cart-plus me-2"></i>
-                        {{ app()->getLocale() === 'ar' ? 'اشترك الآن' : 'Subscribe Now' }}
-                    </a>
-                @endif
-            </div>
+@if($packages->isEmpty())
+    <!-- No Packages Message -->
+    <div class="alert alert-info border-0 shadow-sm" style="border-radius: 16px; padding: 40px; text-align: center;">
+        <div class="mb-3">
+            <i class="bi bi-inbox" style="font-size: 4rem; color: #00A89C; opacity: 0.5;"></i>
         </div>
-    @endforeach
-</div>
+        <h4 class="fw-bold mb-3" style="color: #1e3a5f;">
+            {{ app()->getLocale() === 'ar' ? 'لا توجد باقات متاحة حالياً' : 'No packages available' }}
+        </h4>
+        <p class="text-muted mb-4">
+            {{ app()->getLocale() === 'ar' 
+                ? 'لم يتم إضافة أي باقات بعد. يرجى تشغيل seeder لإضافة الباقات.' 
+                : 'No packages have been added yet. Please run the seeder to add packages.' }}
+        </p>
+        <a href="{{ route('packages') }}" class="btn btn-primary">
+            <i class="bi bi-arrow-{{ app()->getLocale() === 'ar' ? 'left' : 'right' }} me-2"></i>
+            {{ app()->getLocale() === 'ar' ? 'عرض جميع الباقات' : 'View All Packages' }}
+        </a>
+    </div>
+@else
+    <div class="row g-3">
+        @foreach($packages as $package)
+            <div class="col-md-6 col-lg-4">
+                <div class="module-card-simple {{ !$package->is_subscribed ? 'locked' : '' }}">
+                    @if($package->is_subscribed)
+                        <span class="module-badge-simple active">
+                            <i class="bi bi-check-circle-fill me-1"></i> 
+                            {{ app()->getLocale() === 'ar' ? 'مفعّل' : 'Active' }}
+                        </span>
+                    @else
+                        <span class="module-badge-simple locked">
+                            <i class="bi bi-lock-fill me-1"></i> 
+                            {{ app()->getLocale() === 'ar' ? 'غير مفعّل' : 'Locked' }}
+                        </span>
+                    @endif
+                    
+                    <div class="module-icon-simple" style="background: {{ $package->color ? 'linear-gradient(135deg, ' . $package->color . ' 0%, ' . $package->color . 'dd 100%)' : 'linear-gradient(135deg, #00A89C 0%, #3B82F6 100%)' }};">
+                        <i class="bi {{ $package->icon ?? 'bi-box' }}"></i>
+                    </div>
+                    
+                    <h5 class="module-name-simple">{{ $package->localized_name }}</h5>
+                    <p class="module-desc-simple">{{ \Illuminate\Support\Str::limit($package->localized_description ?? '', 60) }}</p>
+                    
+                    @if($package->is_subscribed && isset($package->subscription) && $package->subscription)
+                        @php
+                            try {
+                                $daysLeft = $package->subscription->daysRemaining();
+                            } catch (\Exception $e) {
+                                $daysLeft = 0;
+                            }
+                        @endphp
+                        @if($daysLeft > 0)
+                            <div class="module-status-simple">
+                                <i class="bi bi-clock-history me-2"></i>
+                                <span>{{ app()->getLocale() === 'ar' ? "متبقي $daysLeft يوم" : "$daysLeft days left" }}</span>
+                            </div>
+                        @endif
+                        @php
+                            $routeName = null;
+                            switch($package->code) {
+                                case 'hr':
+                                    $routeName = 'modules.hr.index';
+                                    break;
+                                case 'accounting':
+                                    $routeName = 'accounting.index';
+                                    break;
+                                case 'inventory':
+                                    $routeName = 'modules.inventory.index';
+                                    break;
+                                case 'sales':
+                                    $routeName = 'modules.sales.index';
+                                    break;
+                                case 'projects':
+                                    $routeName = 'modules.projects.index';
+                                    break;
+                                case 'maintenance':
+                                    $routeName = 'modules.maintenance.index';
+                                    break;
+                                default:
+                                    $routeName = 'modules.' . $package->code . '.index';
+                            }
+                        @endphp
+                        @if($routeName && Route::has($routeName))
+                            <a href="{{ route($routeName) }}" class="btn-module-simple">
+                                <span>{{ app()->getLocale() === 'ar' ? 'فتح البرنامج' : 'Open Module' }}</span>
+                                <i class="bi bi-box-arrow-in-right"></i>
+                            </a>
+                        @else
+                            <div class="btn-module-simple" style="opacity: 0.6; cursor: not-allowed;">
+                                <span>{{ app()->getLocale() === 'ar' ? 'قريباً' : 'Coming Soon' }}</span>
+                                <i class="bi bi-clock"></i>
+                            </div>
+                        @endif
+                    @else
+                        <div class="module-price-simple">
+                            <span class="price-amount-simple">{{ number_format($package->price_monthly ?? 0) }}</span>
+                            <span class="price-currency-simple">{{ app()->getLocale() === 'ar' ? 'ر.س/شهرياً' : 'SAR/month' }}</span>
+                        </div>
+                        <a href="{{ route('subscriptions.create', ['package' => $package->code]) }}" class="btn-module-outline-simple">
+                            <i class="bi bi-cart-plus me-2"></i>
+                            {{ app()->getLocale() === 'ar' ? 'اشترك الآن' : 'Subscribe Now' }}
+                        </a>
+                    @endif
+                </div>
+            </div>
+        @endforeach
+    </div>
+@endif
 
 <!-- Quick Actions -->
 <div class="section-header-simple mt-5 mb-4">

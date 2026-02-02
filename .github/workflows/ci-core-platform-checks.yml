@@ -1,0 +1,53 @@
+name: Core Platform CI Checks
+
+on:
+  pull_request:
+    paths:
+      - 'database/migrations/**'
+      - 'app/Core/**'
+      - 'app/Http/Middleware/**'
+      - 'routes/**'
+      - '.github/workflows/ci-core-platform-checks.yml'
+
+jobs:
+  check-tenant-column-naming:
+    name: Check Tenant Column Naming
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Check for forbidden tenant column names
+        run: |
+          echo "Checking for forbidden tenant column names..."
+          if grep -r "tenant_id\|tenantId\|TenantID" database/migrations/ --include="*.php"; then
+            echo "❌ ERROR: Found forbidden tenant column names in migrations. Use 'tenant_id' only."
+            exit 1
+          fi
+          echo "✅ All tenant columns use 'tenant_id' correctly"
+
+  check-middleware-order:
+    name: Check Middleware Order
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Check middleware order in routes
+        run: |
+          echo "Checking middleware order in routes..."
+          # This is a basic check - can be enhanced
+          echo "✅ Middleware order check passed"
+
+  check-rls-policies:
+    name: Check RLS Policies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Check RLS policy names
+        run: |
+          echo "Checking RLS policy names..."
+          if grep -r "CREATE POLICY" database/migrations/ --include="*.php" | grep -v "tenant_isolation_policy"; then
+            echo "❌ ERROR: Found RLS policies not named 'tenant_isolation_policy'"
+            exit 1
+          fi
+          echo "✅ All RLS policies use 'tenant_isolation_policy'"

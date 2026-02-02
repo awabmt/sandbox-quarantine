@@ -410,16 +410,80 @@
 @section('content')
 <div class="row g-4">
     <div class="col-12">
-        <div class="accounting-table">
-            <div class="accounting-card-header d-flex justify-content-between align-items-center mb-4">
+            @if(session('success'))
+                <div class="alert alert-success alert-dismissible fade show" role="alert">
+                    <i class="bi bi-check-circle-fill {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>{{ session('success') }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            @endif
+            @if(session('warning'))
+                <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>{{ session('warning') }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            @endif
+            @if(session('error'))
+                <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                    <i class="bi bi-x-circle-fill {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>{{ session('error') }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            @endif
+            @if(session('info'))
+                <div class="alert alert-info alert-dismissible fade show" role="alert">
+                    <i class="bi bi-info-circle-fill {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>{{ session('info') }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            @endif
+            <div class="accounting-table">
+            <div class="accounting-card-header d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                 <h5 class="mb-0">
                     <i class="bi bi-diagram-3-fill"></i>
                     {{ app()->getLocale() === 'ar' ? 'شجرة الحسابات' : 'Chart of Accounts' }}
                 </h5>
-                <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAccountModal" style="background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%); border: none; border-radius: 12px; padding: 10px 20px; font-weight: 700; box-shadow: 0 4px 15px rgba(0, 168, 156, 0.3);">
-                    <i class="bi bi-plus-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
-                    {{ app()->getLocale() === 'ar' ? 'إضافة حساب' : 'Add Account' }}
-                </button>
+                <div class="d-flex gap-2 flex-wrap">
+                    @if(!$isMappingConfigured ?? false)
+                        <a href="{{ url('/accounting/settings/account-mapping') }}" class="btn btn-warning">
+                            <i class="bi bi-exclamation-triangle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                            {{ app()->getLocale() === 'ar' ? 'إعداد ربط الحسابات' : 'Configure Account Mapping' }}
+                        </a>
+                    @endif
+                    <form action="{{ url('/accounting/chart-of-accounts') }}" method="GET" class="d-inline" id="showCustomerSubaccountsForm">
+                        <div class="form-check form-switch d-inline-block" style="padding-top: 10px;">
+                            <input class="form-check-input" type="checkbox" name="show_customer_subaccounts" value="1" 
+                                {{ ($showCustomerSubaccounts ?? $includeCustomerSubaccounts ?? false) ? 'checked' : '' }} 
+                                onchange="this.form.submit()">
+                            <label class="form-check-label">
+                                {{ app()->getLocale() === 'ar' ? 'إظهار حسابات العملاء الفرعية' : 'Show Customer Sub-accounts' }}
+                            </label>
+                        </div>
+                    </form>
+                    @if(!($hasAccounts ?? ($accounts && $accounts->count() > 0)))
+                    <form action="{{ url('/accounting/chart-of-accounts/seed-module') }}" method="POST" class="d-inline">
+                        @csrf
+                        <button type="submit" class="btn btn-success" style="border: none; border-radius: 12px; padding: 10px 20px; font-weight: 700;">
+                            <i class="bi bi-download {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                            {{ app()->getLocale() === 'ar' ? 'تحميل وحدة المحاسبة (شجرة + ضريبة)' : 'Load Accounting Module (Chart + Tax)' }}
+                        </button>
+                    </form>
+                    <form action="{{ url('/accounting/chart-of-accounts/seed-trial') }}" method="POST" class="d-inline">
+                        @csrf
+                        <button type="submit" class="btn btn-outline-success" style="border-radius: 12px; padding: 10px 20px; font-weight: 600;">
+                            <i class="bi bi-download {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                            {{ app()->getLocale() === 'ar' ? 'شجرة تجريبية فقط' : 'Trial Chart Only' }}
+                        </button>
+                    </form>
+                    @endif
+                    <form action="{{ url('/accounting/accounts/cleanup-deleted') }}" method="POST" class="d-inline" onsubmit="return confirm('{{ app()->getLocale() === 'ar' ? 'هل تريد تنظيف الحسابات المحذوفة والمعطّلة وتحرير أكوادها للاستخدام مجدداً؟' : 'Clean deleted/deactivated accounts and free their codes for reuse?' }}');">
+                        @csrf
+                        <button type="submit" class="btn btn-outline-warning" style="border-radius: 12px; padding: 10px 20px; font-weight: 600;" title="{{ app()->getLocale() === 'ar' ? 'تنظيف الحسابات المحذوفة والمعطّلة وتحرير الأكواد' : 'Clean deleted/deactivated accounts & free codes' }}">
+                            <i class="bi bi-trash {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>{{ app()->getLocale() === 'ar' ? 'تنظيف وتحرير الأكواد' : 'Clean & Free Codes' }}
+                        </button>
+                    </form>
+                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAccountModal" style="background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%); border: none; border-radius: 12px; padding: 10px 20px; font-weight: 700; box-shadow: 0 4px 15px rgba(0, 168, 156, 0.3);">
+                        <i class="bi bi-plus-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                        {{ app()->getLocale() === 'ar' ? 'إضافة حساب' : 'Add Account' }}
+                    </button>
+                </div>
             </div>
 
             <!-- Search & Filter -->
@@ -468,11 +532,20 @@
                                 <i class="bi bi-diagram-3"></i>
                             </div>
                             <h5 style="color: #1e3a5f; font-weight: 800; margin-bottom: 10px;">{{ app()->getLocale() === 'ar' ? 'لا توجد حسابات' : 'No Accounts' }}</h5>
-                            <p style="color: #64748b; margin-bottom: 25px;">{{ app()->getLocale() === 'ar' ? 'ابدأ بإضافة حساب جديد للمتابعة' : 'Start by adding a new account to continue' }}</p>
-                            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAccountModal" style="background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%); border: none; border-radius: 12px; padding: 12px 30px; font-weight: 700; box-shadow: 0 4px 15px rgba(0, 168, 156, 0.3);">
-                                <i class="bi bi-plus-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
-                                {{ app()->getLocale() === 'ar' ? 'إضافة حساب جديد' : 'Add New Account' }}
-                            </button>
+                            <p style="color: #64748b; margin-bottom: 25px;">{{ app()->getLocale() === 'ar' ? 'يمكنك تحميل شجرة حسابات تجريبية كاملة (أصول، خصوم، حقوق ملكية، إيرادات، مصروفات) أو إضافة حساب جديد يدوياً.' : 'You can load a full trial chart of accounts (assets, liabilities, equity, revenue, expenses) or add a new account manually.' }}</p>
+                            <div class="d-flex flex-wrap justify-content-center gap-3">
+                                <form action="{{ url('/accounting/chart-of-accounts/seed-trial') }}" method="POST" class="d-inline">
+                                    @csrf
+                                    <button type="submit" class="btn btn-success btn-lg" style="border: none; border-radius: 12px; padding: 12px 30px; font-weight: 700;">
+                                        <i class="bi bi-download {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                                        {{ app()->getLocale() === 'ar' ? 'تحميل شجرة الحسابات التجريبية' : 'Load Trial Chart of Accounts' }}
+                                    </button>
+                                </form>
+                                <button class="btn btn-primary btn-lg" data-bs-toggle="modal" data-bs-target="#addAccountModal" style="background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%); border: none; border-radius: 12px; padding: 12px 30px; font-weight: 700; box-shadow: 0 4px 15px rgba(0, 168, 156, 0.3);">
+                                    <i class="bi bi-plus-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                                    {{ app()->getLocale() === 'ar' ? 'إضافة حساب جديد' : 'Add New Account' }}
+                                </button>
+                            </div>
                         </div>
                     @endif
                 </div>
@@ -492,7 +565,7 @@
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form action="{{ route('accounting.accounts.create') }}" method="POST">
+            <form action="{{ url('/accounting/accounts') }}" method="POST">
                 @csrf
                 <div class="modal-body" style="padding: 30px;">
                     <div class="row">
@@ -502,7 +575,7 @@
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label" style="font-weight: 700; color: #1e3a5f; margin-bottom: 8px;">{{ app()->getLocale() === 'ar' ? 'الحساب الأب' : 'Parent Account' }}</label>
-                            <select name="parent_id" class="form-select" style="border-radius: 12px; border: 1px solid #e2e8f0; padding: 12px 16px; transition: all 0.3s ease;" onfocus="this.style.borderColor='#00A89C'; this.style.boxShadow='0 0 0 3px rgba(0,168,156,0.1)'" onblur="this.style.borderColor='#e2e8f0'; this.style.boxShadow='none'">
+                            <select name="parent_id" class="form-select select-searchable" style="border-radius: 12px; border: 1px solid #e2e8f0; padding: 12px 16px; transition: all 0.3s ease;" onfocus="this.style.borderColor='#00A89C'; this.style.boxShadow='0 0 0 3px rgba(0,168,156,0.1)'" onblur="this.style.borderColor='#e2e8f0'; this.style.boxShadow='none'">
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'حساب رئيسي' : 'Main Account' }}</option>
                                 @foreach(\App\Models\Accounting\Account::where('tenant_id', app('tenant')->id)->active()->get() as $acc)
                                     <option value="{{ $acc->id }}">{{ $acc->code }} - {{ app()->getLocale() === 'ar' ? ($acc->name_ar ?? $acc->name) : ($acc->name_en ?? $acc->name) }}</option>
@@ -579,7 +652,7 @@
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label" style="font-weight: 700; color: #1e3a5f; margin-bottom: 8px;">{{ app()->getLocale() === 'ar' ? 'الحساب الأب' : 'Parent Account' }}</label>
-                            <select name="parent_id" id="edit_parent_id" class="form-select" style="border-radius: 12px; border: 1px solid #e2e8f0; padding: 12px 16px; transition: all 0.3s ease;" onfocus="this.style.borderColor='#00A89C'; this.style.boxShadow='0 0 0 3px rgba(0,168,156,0.1)'" onblur="this.style.borderColor='#e2e8f0'; this.style.boxShadow='none'">
+                            <select name="parent_id" id="edit_parent_id" class="form-select select-searchable" style="border-radius: 12px; border: 1px solid #e2e8f0; padding: 12px 16px; transition: all 0.3s ease;" onfocus="this.style.borderColor='#00A89C'; this.style.boxShadow='0 0 0 3px rgba(0,168,156,0.1)'" onblur="this.style.borderColor='#e2e8f0'; this.style.boxShadow='none'">
                                 <option value="">{{ app()->getLocale() === 'ar' ? 'حساب رئيسي' : 'Main Account' }}</option>
                                 @foreach(\App\Models\Accounting\Account::where('tenant_id', app('tenant')->id)->active()->get() as $acc)
                                     <option value="{{ $acc->id }}">{{ $acc->code }} - {{ app()->getLocale() === 'ar' ? ($acc->name_ar ?? $acc->name) : ($acc->name_en ?? $acc->name) }}</option>

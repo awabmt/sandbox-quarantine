@@ -3,6 +3,21 @@
 @section('title', app()->getLocale() === 'ar' ? 'عرض الفاتورة' : 'View Invoice')
 
 @section('content')
+@php $tenant = app('tenant'); @endphp
+@if(!$tenant->isZatcaReadyForInvoicing())
+    <div class="alert alert-warning d-flex align-items-center flex-wrap gap-3 mb-4" style="border-radius: 12px;">
+        <i class="bi bi-exclamation-triangle-fill flex-shrink-0" style="font-size: 1.5rem;"></i>
+        <div class="flex-grow-1" style="min-width: 200px;">
+            <strong>{{ app()->getLocale() === 'ar' ? 'لا يمكن اعتماد الفاتورة قبل تفعيل ربط ZATCA' : 'Cannot approve invoice before ZATCA is connected' }}</strong>
+            <p class="mb-0 mt-1">{{ app()->getLocale() === 'ar' ? 'يرجى إكمال إعداد الفوترة الإلكترونية من صفحة إعدادات ZATCA.' : 'Please complete e-invoicing setup from ZATCA settings page.' }}</p>
+        </div>
+        @if(auth()->user() && auth()->user()->role === 'owner')
+            <a href="{{ url('/settings/zatca') }}" class="btn btn-warning flex-shrink-0" style="text-decoration: none; white-space: nowrap;">{{ app()->getLocale() === 'ar' ? 'إعداد ZATCA' : 'ZATCA Setup' }}</a>
+        @else
+            <span class="badge bg-secondary flex-shrink-0" style="font-size: 0.9rem;">{{ app()->getLocale() === 'ar' ? 'يتطلب صلاحية المالك' : 'Owner access required' }}</span>
+        @endif
+    </div>
+@endif
 <div class="row g-4">
     <!-- Header -->
     <div class="col-12">
@@ -16,14 +31,30 @@
             </div>
             <div class="d-flex gap-2">
                 @if(in_array($invoice->status, ['مسودة', 'draft']))
-                    <form action="{{ route('accounting.sales-invoice.issue', $invoice->id) }}" method="POST" class="d-inline">
-                        @csrf
-                        <button type="submit" class="btn btn-success" onclick="return confirm('{{ app()->getLocale() === 'ar' ? 'هل أنت متأكد من إصدار هذه الفاتورة؟ سيتم إنشاء القيد المحاسبي تلقائياً.' : 'Are you sure you want to issue this invoice? A journal entry will be created automatically.' }}')">
-                            <i class="bi bi-check-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
-                            {{ app()->getLocale() === 'ar' ? 'إصدار الفاتورة' : 'Issue Invoice' }}
-                        </button>
-                    </form>
+                    @if($tenant->isZatcaReadyForInvoicing() && ($isMappingConfigured ?? false))
+                        <form action="{{ route('accounting.sales-invoice.issue', $invoice->id) }}" method="POST" class="d-inline">
+                            @csrf
+                            <button type="submit" class="btn btn-success" onclick="return confirm('{{ app()->getLocale() === 'ar' ? 'هل أنت متأكد من إصدار هذه الفاتورة؟ سيتم إنشاء القيد المحاسبي تلقائياً.' : 'Are you sure you want to issue this invoice? A journal entry will be created automatically.' }}')">
+                                <i class="bi bi-check-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                                {{ app()->getLocale() === 'ar' ? 'إصدار الفاتورة' : 'Issue Invoice' }}
+                            </button>
+                        </form>
+                    @else
+                        @if(!($isMappingConfigured ?? false))
+                            <a href="{{ url('/accounting/settings/account-mapping') }}" class="btn btn-danger" style="text-decoration: none;">{{ app()->getLocale() === 'ar' ? 'تكوين ربط الحسابات أولاً' : 'Configure Account Mapping First' }}</a>
+                        @elseif(!$tenant->isZatcaReadyForInvoicing())
+                            @if(auth()->user() && in_array(auth()->user()->role, ['owner', 'admin']))
+                                <a href="{{ url('/settings/zatca') }}" class="btn btn-warning" style="text-decoration: none;">{{ app()->getLocale() === 'ar' ? 'تفعيل ZATCA أولاً' : 'Enable ZATCA First' }}</a>
+                            @else
+                                <span class="btn btn-secondary disabled">{{ app()->getLocale() === 'ar' ? 'يتطلب صلاحية المالك' : 'Owner access required' }}</span>
+                            @endif
+                        @endif
+                    @endif
                 @endif
+                <a href="{{ url('/accounting/sales-invoices/' . $invoice->id . '/print') }}" target="_blank" class="btn btn-outline-primary">
+                    <i class="bi bi-printer {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                    {{ app()->getLocale() === 'ar' ? 'طباعة' : 'Print' }}
+                </a>
                 <a href="{{ route('accounting.sales-invoices') }}" class="btn btn-secondary">
                     <i class="bi bi-arrow-{{ app()->getLocale() === 'ar' ? 'right' : 'left' }} {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
                     {{ app()->getLocale() === 'ar' ? 'العودة' : 'Back' }}

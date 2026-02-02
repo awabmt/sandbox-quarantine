@@ -12,10 +12,23 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('hr_departments', function (Blueprint $table) {
-            // Drop the unique constraint on code
-            $table->dropUnique(['code']);
-        });
+        // Check if unique constraint on code exists before dropping
+        $indexes = DB::select("SHOW INDEXES FROM hr_departments WHERE Column_name = 'code' AND Non_unique = 0");
+        if (!empty($indexes)) {
+            Schema::table('hr_departments', function (Blueprint $table) {
+                // Drop the unique constraint on code (try different possible names)
+                try {
+                    $table->dropUnique(['code']);
+                } catch (\Exception $e) {
+                    // Try alternative index names
+                    try {
+                        $table->dropUnique('hr_departments_code_unique');
+                    } catch (\Exception $e2) {
+                        // Index might not exist, continue
+                    }
+                }
+            });
+        }
 
         Schema::table('hr_departments', function (Blueprint $table) {
             // Make code nullable

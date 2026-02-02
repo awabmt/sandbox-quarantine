@@ -28,6 +28,8 @@ class Account extends Model
         'current_balance',
         'is_active',
         'is_system',
+        'is_postable',
+        'is_customer_subaccount',
         'allow_negative_balance', // السماح بالرصيد السالب
         'notes',
     ];
@@ -37,6 +39,8 @@ class Account extends Model
         'current_balance' => 'decimal:2',
         'is_active' => 'boolean',
         'is_system' => 'boolean',
+        'is_postable' => 'boolean',
+        'is_customer_subaccount' => 'boolean',
         'allow_negative_balance' => 'boolean',
     ];
 
@@ -256,15 +260,14 @@ class Account extends Model
 
     /**
      * التحقق من إمكانية قبول رصيد جديد (منع الرصيد السالب)
-     * القاعدة: لا يمكن أن يكون رصيد أي حساب سالباً (أقل من صفر)
+     * سياسة النظام: إيقاف الرصيد السالب نهائياً - لا يمكن أن يكون رصيد أي حساب سالباً (أقل من صفر).
      * @param float $debitAmount المبلغ المدين
      * @param float $creditAmount المبلغ الدائن
      * @return array ['allowed' => bool, 'message' => string, 'projected_balance' => float]
      */
     public function canAcceptTransaction(float $debitAmount, float $creditAmount): array
     {
-        // افتراضياً: لا نسمح بالرصيد السالب إلا إذا تم تحديد ذلك صراحة
-        // allow_negative_balance يجب أن يكون TRUE صراحة للسماح بالسالب
+        // سياسة النظام: الرصيد السالب ممنوع. allow_negative_balance معطّل لجميع الحسابات.
         $allowNegative = $this->allow_negative_balance === true;
         
         // حساب الرصيد الحالي من القيود المراجعة
@@ -302,14 +305,25 @@ class Account extends Model
     /**
      * الحصول على الحسابات في شكل شجرة
      */
-    public static function getTree($tenantId)
+    public static function getTree($tenantId, $includeCustomerSubaccounts = false)
     {
-        $accounts = static::where('tenant_id', $tenantId)
+        $loadActiveChildren = function ($query) use (&$loadActiveChildren, $includeCustomerSubaccounts) {
+            $query->where('is_active', true);
+            if (!$includeCustomerSubaccounts) {
+                $query->where('is_customer_subaccount', false);
+            }
+            $query->orderBy('code');
+            $query->with(['children' => $loadActiveChildren]);
+        };
+        $query = static::where('tenant_id', $tenantId)
             ->whereNull('parent_id')
-            ->with(['children' => function ($query) {
-                $query->orderBy('code');
-                $query->with('children');
-            }])
+            ->where('is_active', true);
+        
+        if (!$includeCustomerSubaccounts) {
+            $query->where('is_customer_subaccount', false);
+        }
+        
+        $accounts = $query->with(['children' => $loadActiveChildren])
             ->orderBy('code')
             ->get();
         

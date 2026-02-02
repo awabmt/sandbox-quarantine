@@ -43,6 +43,14 @@ class InvoiceItem extends Model
     ];
 
     /**
+     * الوصف (للتوافق)
+     */
+    public function getDescriptionAttribute(): ?string
+    {
+        return $this->item_description ?? $this->item_name;
+    }
+
+    /**
      * الفاتورة
      */
     public function invoice(): BelongsTo

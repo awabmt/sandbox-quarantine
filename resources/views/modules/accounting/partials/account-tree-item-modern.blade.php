@@ -1,7 +1,8 @@
 @php
     $accountName = app()->getLocale() === 'ar' ? ($account->name_ar ?? $account->name) : ($account->name_en ?? $account->name);
     $hasChildren = $account->children && $account->children->count() > 0;
-    $balance = $account->total_balance ?? $account->current_balance ?? 0;
+    $balanceData = $balances[$account->id] ?? null;
+    $balance = $balanceData ? $balanceData['total_balance'] : ($account->total_balance ?? $account->current_balance ?? 0);
     $balanceClass = $balance >= 0 ? 'positive' : 'negative';
     
     // Get type icon
@@ -46,6 +47,9 @@
                 <div style="display: flex; align-items: center; flex-wrap: wrap;">
                     <span class="account-code-badge">{{ $account->code }}</span>
                     <span class="account-name-text">{{ $accountName }}</span>
+                    @if($account->is_customer_subaccount ?? false)
+                        <span class="badge bg-info" style="font-size: 0.7rem; margin: 0 5px;">{{ app()->getLocale() === 'ar' ? 'عميل' : 'Customer' }}</span>
+                    @endif
                     <span class="account-type-badge" data-type="{{ $account->account_type }}">{{ $typeName }}</span>
                 </div>
             </div>
@@ -57,19 +61,22 @@
             </div>
             
             <div class="account-actions">
-                <button type="button" class="account-action-btn edit" onclick='openEditModal(@json([
-                    "id" => $account->id,
-                    "code" => $account->code,
-                    "name_ar" => $account->name_ar ?? "",
-                    "name_en" => $account->name_en ?? "",
-                    "account_type" => $account->account_type,
-                    "account_category" => $account->account_category ?? "",
-                    "balance_type" => $account->balance_type,
-                    "parent_id" => $account->parent_id ?? "",
-                    "opening_balance" => $account->opening_balance ?? 0,
-                    "notes" => $account->notes ?? "",
-                    "is_active" => $account->is_active ? 1 : 0
-                ]))' title="{{ app()->getLocale() === 'ar' ? 'تعديل' : 'Edit' }}">
+                @php
+                    $accountData = [
+                        "id" => $account->id,
+                        "code" => $account->code,
+                        "name_ar" => $account->name_ar ?? "",
+                        "name_en" => $account->name_en ?? "",
+                        "account_type" => $account->account_type,
+                        "account_category" => $account->account_category ?? "",
+                        "balance_type" => $account->balance_type,
+                        "parent_id" => $account->parent_id ?? "",
+                        "opening_balance" => $account->opening_balance ?? 0,
+                        "notes" => $account->notes ?? "",
+                        "is_active" => $account->is_active ? 1 : 0
+                    ];
+                @endphp
+                <button type="button" class="account-action-btn edit" onclick="openEditModal({!! json_encode($accountData) !!})" title="{{ app()->getLocale() === 'ar' ? 'تعديل' : 'Edit' }}">
                     <i class="bi bi-pencil"></i>
                 </button>
                 @if(!$account->is_system)

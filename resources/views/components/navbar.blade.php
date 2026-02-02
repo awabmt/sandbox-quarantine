@@ -20,7 +20,7 @@
                 <li class="nav-item">
                     <a class="nav-link" href="{{ route('packages') }}" style="color: #1e3a5f; font-weight: 600; font-size: 0.9rem;">
                         <i class="bi bi-gift me-1"></i>
-                        {{ app()->getLocale() === 'ar' ? 'الباقات' : 'Packages' }}
+                        {{ app()->getLocale() === 'ar' ? 'الأنظمة' : 'Systems' }}
                     </a>
                 </li>
                 <li class="nav-item">
@@ -111,7 +111,31 @@
     </div>
 </nav>
 
+<style>
+/* Smooth Transitions */
+.navbar-nav .nav-link {
+    transition: all 0.3s ease;
+    position: relative;
+}
 
+.navbar-nav .nav-link:hover {
+    color: #00A89C !important;
+}
 
+.navbar-nav .nav-link::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    {{ app()->getLocale() === 'ar' ? 'right' : 'left' }}: 50%;
+    width: 0;
+    height: 2px;
+    background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%);
+    transition: all 0.3s ease;
+    transform: translateX({{ app()->getLocale() === 'ar' ? '50%' : '-50%' }});
+}
 
+.navbar-nav .nav-link:hover::after {
+    width: 80%;
+}
+</style>
 

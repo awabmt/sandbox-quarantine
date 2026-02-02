@@ -12,6 +12,7 @@ use App\Models\Accounting\PettyCash;
 use App\Models\Accounting\BankReconciliation;
 use App\Models\Accounting\Invoice;
 use App\Models\Accounting\InvoiceItem;
+use App\Services\ZatcaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -20,8 +21,9 @@ class AccountingController extends Controller
 {
     public function __construct()
     {
-        $this->middleware(['auth', 'App\Http\Middleware\TenantMiddleware']);
-        $this->middleware('App\Http\Middleware\CheckSubscription:accounting');
+        // حسب المواصفات MERP.1.2026.md: TenantContext → Auth → TenantMiddleware → CheckModuleEnabled → RBAC
+        $this->middleware(['tenant.context', 'auth', 'tenant']);
+        $this->middleware('module.enabled:accounting');
     }
 
     /**
@@ -153,12 +155,114 @@ class AccountingController extends Controller
     /**
      * عرض شجرة الحسابات
      */
-    public function chartOfAccounts()
+    public function chartOfAccounts(Request $request)
     {
         $tenant = app('tenant');
-        $accounts = Account::getTree($tenant->id);
+        $showCustomerSubaccounts = $request->boolean('show_customer_subaccounts', false);
         
-        return view('modules.accounting.chart-of-accounts', compact('accounts'));
+        $accounts = Account::getTree($tenant->id, $showCustomerSubaccounts);
+        $hasAccounts = $accounts && $accounts->count() > 0;
+
+        // حساب الأرصدة
+        $balanceService = app(\App\Domain\Accounting\Services\AccountingBalanceService::class);
+        $balances = [];
+        try {
+            $chartBalances = $balanceService->chartBalances($tenant->id, null, $showCustomerSubaccounts);
+            foreach ($chartBalances as $item) {
+                $balances[$item['account']->id] = $item;
+            }
+        } catch (\Throwable $e) {
+            \Log::warning('Chart balances calculation error: ' . $e->getMessage());
+        }
+
+        // التحقق من اكتمال ربط الحسابات
+        $accountRoleService = app(\App\Domain\Accounting\Services\AccountRoleService::class);
+        $isMappingConfigured = $accountRoleService->isFullyConfigured($tenant->id);
+
+        $includeCustomerSubaccounts = $showCustomerSubaccounts;
+
+        return view('modules.accounting.chart-of-accounts', compact(
+            'accounts', 
+            'hasAccounts', 
+            'showCustomerSubaccounts',
+            'includeCustomerSubaccounts',
+            'balances',
+            'isMappingConfigured'
+        ));
+    }
+
+    /**
+     * تحميل شجرة الحسابات التجريبية (أصول، خصوم، حقوق ملكية، إيرادات، مصروفات) للشركة الحالية.
+     */
+    public function seedTrialAccounts()
+    {
+        $tenant = app('tenant');
+        // التحقق من الحسابات النشطة فقط (المعطّلة والمحذوفة لا تمنع التحميل)
+        $count = Account::where('tenant_id', $tenant->id)->where('is_active', true)->count();
+        if ($count > 0) {
+            return redirect()
+                ->route('accounting.chart-of-accounts')
+                ->with('warning', app()->getLocale() === 'ar'
+                    ? 'لديك حسابات نشطة بالفعل. لتحميل الشجرة التجريبية اضغط "تنظيف وتحرير الأكواد" أولاً ثم حمّل الشجرة.'
+                    : 'You already have active accounts. To load the trial chart, run "Clean & Free Codes" first, then load the chart.');
+        }
+        try {
+            $seeder = new \Database\Seeders\ChartOfAccountsSeeder();
+            $seeded = $seeder->seedForTenant($tenant);
+            if (!$seeded) {
+                return redirect()
+                    ->route('accounting.chart-of-accounts')
+                    ->with('warning', app()->getLocale() === 'ar'
+                        ? 'لم يتم تحميل الحسابات التجريبية.'
+                        : 'Trial accounts were not loaded.');
+            }
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Log::error('Trial accounts seed error: ' . $e->getMessage());
+            $msg = app()->getLocale() === 'ar'
+                ? 'فشل التحميل (قد تكون الأكواد مستخدمة). اضغط "تنظيف وتحرير الأكواد" أولاً ثم أعد المحاولة.'
+                : 'Load failed (codes may be in use). Run "Clean & Free Codes" first, then try again.';
+            if (config('app.debug')) {
+                $msg .= ' ' . $e->getMessage();
+            }
+            return redirect()
+                ->route('accounting.chart-of-accounts')
+                ->with('error', $msg);
+        }
+        return redirect()
+            ->route('accounting.chart-of-accounts')
+            ->with('success', app()->getLocale() === 'ar'
+                ? 'تم تحميل شجرة الحسابات التجريبية بنجاح (أصول، خصوم، حقوق ملكية، إيرادات، مصروفات).'
+                : 'Trial chart of accounts loaded successfully (assets, liabilities, equity, revenue, expenses).');
+    }
+
+    /**
+     * تحميل وحدة المحاسبة الكاملة (شجرة + ضريبة + إعدادات)
+     */
+    public function seedAccountingModule()
+    {
+        $tenant = app('tenant');
+        $count = Account::where('tenant_id', $tenant->id)->where('is_active', true)->count();
+        if ($count > 0) {
+            return redirect()->route('accounting.chart-of-accounts')
+                ->with('warning', app()->getLocale() === 'ar'
+                    ? 'لديك حسابات نشطة. نفّذ "تنظيف وتحرير الأكواد" أولاً.'
+                    : 'You have active accounts. Run "Clean & Free Codes" first.');
+        }
+        try {
+            $seeder = new \Database\Seeders\AccountingModuleSeeder();
+            $seeded = $seeder->seedForTenant($tenant);
+            if (!$seeded) {
+                return redirect()->route('accounting.chart-of-accounts')->with('warning', 'لم يتم التحميل.');
+            }
+        } catch (\Throwable $e) {
+            \Log::error('Accounting module seed: ' . $e->getMessage());
+            return redirect()->route('accounting.chart-of-accounts')
+                ->with('error', (app()->getLocale() === 'ar' ? 'فشل التحميل: ' : 'Seed failed: ') . $e->getMessage());
+        }
+        return redirect()->route('accounting.chart-of-accounts')
+            ->with('success', app()->getLocale() === 'ar'
+                ? 'تم تحميل وحدة المحاسبة (شجرة حسابات + ضريبة + إعدادات) بنجاح.'
+                : 'Accounting module (chart + tax + settings) loaded successfully.');
     }
 
     /**
@@ -188,12 +292,45 @@ class AccountingController extends Controller
         ]);
 
         $validated['tenant_id'] = $tenant->id;
-        $validated['current_balance'] = $validated['opening_balance'] ?? 0;
+        $validated['current_balance'] = floatval($validated['opening_balance'] ?? 0);
+        $validated['allow_negative_balance'] = false; // إيقاف الرصيد السالب نهائياً في النظام
+        $validated['opening_balance'] = floatval($validated['opening_balance'] ?? 0);
+        $validated['parent_id'] = !empty($validated['parent_id']) ? $validated['parent_id'] : null;
+        $validated['account_category'] = !empty($validated['account_category']) ? $validated['account_category'] : null;
+        $validated['notes'] = !empty($validated['notes']) ? $validated['notes'] : null;
+        $validated['is_system'] = false;
 
-        $account = Account::create($validated);
+        // تحرير الكود فوراً إذا كان مستخدماً من حساب محذوف أو معطّل (قيد unique يشمل المحذوفة)
+        $code = trim($validated['code']);
+        $conflict = Account::withTrashed()->where('tenant_id', $tenant->id)->where('code', $code)->first();
+        if ($conflict && ($conflict->trashed() || !$conflict->is_active)) {
+            $prefix = $conflict->trashed() ? 'DEL_' : 'ARCHIVED_';
+            $newCode = $prefix . substr($conflict->id, 0, 8) . '_' . $code;
+            $conflict->code = $newCode;
+            $conflict->saveQuietly();
+        }
+
+        try {
+            $account = Account::create($validated);
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Log::error('Account create error: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+            $errMsg = $e->getMessage();
+            $userMsg = app()->getLocale() === 'ar' ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى.' : 'Database error. Please try again.';
+            if (str_contains($errMsg, 'Duplicate') || str_contains($errMsg, '1062') || str_contains($errMsg, 'unique')) {
+                $userMsg = app()->getLocale() === 'ar' ? 'كود الحساب مستخدم بالفعل. يرجى اختيار كود آخر.' : 'Account code is already in use. Please choose a different code.';
+            } elseif (str_contains($errMsg, 'foreign key') || str_contains($errMsg, '1452')) {
+                $userMsg = app()->getLocale() === 'ar' ? 'الحساب الأب غير صالح. يرجى اختيار حساب أب موجود.' : 'Invalid parent account. Please select an existing parent.';
+            } elseif (config('app.debug')) {
+                $userMsg .= ' (' . $errMsg . ')';
+            }
+            return redirect()
+                ->back()
+                ->withInput()
+                ->with('error', $userMsg);
+        }
 
         return redirect()
-            ->route('modules.accounting.chart-of-accounts')
+            ->route('accounting.chart-of-accounts')
             ->with('success', app()->getLocale() === 'ar' ? 'تم إنشاء الحساب بنجاح' : 'Account created successfully');
     }
 
@@ -253,6 +390,7 @@ class AccountingController extends Controller
             'notes' => 'nullable|string',
         ]);
 
+        $validated['allow_negative_balance'] = false; // إيقاف الرصيد السالب نهائياً
         $account->update($validated);
 
         return redirect()
@@ -262,28 +400,30 @@ class AccountingController extends Controller
 
     /**
      * حذف حساب
+     * - لا يُحذف الحساب إلا إذا كان رصيده صفراً
+     * - عند الحذف يُحرّر الكود للشركة الحالية فقط ليُعاد استخدامه
      */
     public function deleteAccount($id)
     {
         $tenant = app('tenant');
         $account = Account::where('tenant_id', $tenant->id)->findOrFail($id);
 
-        // استخدام طريقة canBeDeleted للتحقق
+        // التحقق من الرصيد: لا يُحذف أو يُعطّل حساب إلا إذا كان رصيده صفراً
+        $balance = $account->calculated_balance;
+        if (abs($balance) > 0.01) {
+            return redirect()
+                ->route('accounting.chart-of-accounts')
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? "لا يمكن حذف الحساب '{$account->code} - {$account->name_ar}' لأن رصيده (" . number_format($balance, 2) . " ر.س) غير صفري. يجب ترصيد الحساب أولاً." 
+                    : "Cannot delete account '{$account->code} - {$account->name_en}' because its balance (" . number_format($balance, 2) . ") is not zero. Account must be zeroed first.");
+        }
+
+        // التحقق من الشروط الأخرى
         $canDelete = $account->canBeDeleted();
 
         if (!$canDelete['allowed']) {
-            // إذا كان يجب تعطيله بدلاً من حذفه
+            // إذا كان يجب تعطيله بدلاً من حذفه (لديه معاملات سابقة)
             if (isset($canDelete['should_deactivate']) && $canDelete['should_deactivate']) {
-                // التحقق من الرصيد - لا يمكن تعطيل حساب برصيد غير صفري
-                $balance = $account->calculated_balance;
-                if (abs($balance) > 0.01) {
-                    return redirect()
-                        ->route('accounting.chart-of-accounts')
-                        ->with('error', app()->getLocale() === 'ar' 
-                            ? "لا يمكن حذف أو تعطيل الحساب '{$account->code} - {$account->name_ar}' لأن رصيده (" . number_format($balance, 2) . ") غير صفري. يجب ترصيد الحساب أولاً." 
-                            : "Cannot delete or deactivate account '{$account->code} - {$account->name_en}' because its balance (" . number_format($balance, 2) . ") is not zero. Account must be zeroed first.");
-                }
-
                 $account->is_active = false;
                 $account->save();
                 
@@ -299,11 +439,83 @@ class AccountingController extends Controller
                 ->with('error', $canDelete['message']);
         }
 
+        // تحرير الكود قبل الحذف الناعم لتمكين إعادة استخدامه للشركة الحالية
+        $originalCode = $account->code;
+        $account->code = 'DEL_' . substr($account->id, 0, 8) . '_' . $originalCode;
+        $account->saveQuietly();
+
         $account->delete();
 
         return redirect()
             ->route('accounting.chart-of-accounts')
-            ->with('success', app()->getLocale() === 'ar' ? 'تم حذف الحساب بنجاح' : 'Account deleted successfully');
+            ->with('success', app()->getLocale() === 'ar' ? 'تم حذف الحساب بنجاح. الكود "' . $originalCode . '" أصبح متاحاً للاستخدام.' : 'Account deleted successfully. Code "' . $originalCode . '" is now available.');
+    }
+
+    /**
+     * حذف الحسابات المحذوفة نهائياً وتحرير الأكواد للشركة الحالية
+     * - يحذف نهائياً الحسابات المحذوفة (soft-deleted) التي لا تحتوي على قيود
+     * - للحسابات المحذوفة التي تحتوي على قيود: يغيّر كودها لتحرير الكود الأصلي
+     * - للحسابات المعطّلة (is_active=false): يغيّر كودها لتحرير الكود الأصلي
+     */
+    public function cleanupDeletedAccounts()
+    {
+        $tenant = app('tenant');
+        $freedByDelete = 0;
+        $freedByCodeChange = 0;
+        $deactivatedFreed = 0;
+
+        // 1) الحسابات المحذوفة (soft-deleted)
+        $deleted = Account::where('tenant_id', $tenant->id)->onlyTrashed()->get();
+        foreach ($deleted as $account) {
+            $hasLines = JournalEntryLine::withTrashed()->where('account_id', $account->id)->exists();
+            if (!$hasLines) {
+                $account->forceDelete();
+                $freedByDelete++;
+            } else {
+                // تحرير الكود بتغييره حتى لو لم يُحذف نهائياً (لديه قيود)
+                if (!str_starts_with($account->code ?? '', 'DEL_')) {
+                    $originalCode = $account->code;
+                    $account->code = 'DEL_' . substr($account->id, 0, 8) . '_' . ($originalCode ?? '');
+                    $account->saveQuietly();
+                    $freedByCodeChange++;
+                }
+            }
+        }
+
+        // 2) الحسابات المعطّلة (is_active=false) - تحرير أكوادها لإعادة الاستخدام
+        $deactivated = Account::where('tenant_id', $tenant->id)
+            ->where('is_active', false)
+            ->whereNull('deleted_at')
+            ->get();
+        foreach ($deactivated as $account) {
+            if (!str_starts_with($account->code ?? '', 'ARCHIVED_') && !str_starts_with($account->code ?? '', 'DEL_')) {
+                $originalCode = $account->code;
+                $account->code = 'ARCHIVED_' . substr($account->id, 0, 8) . '_' . ($originalCode ?? '');
+                $account->saveQuietly();
+                $deactivatedFreed++;
+            }
+        }
+
+        $total = $freedByDelete + $freedByCodeChange + $deactivatedFreed;
+        if ($total > 0) {
+            $parts = [];
+            if ($freedByDelete > 0) {
+                $parts[] = app()->getLocale() === 'ar' ? "حذف {$freedByDelete} حساب نهائياً" : "Permanently removed {$freedByDelete} account(s)";
+            }
+            if ($freedByCodeChange > 0) {
+                $parts[] = app()->getLocale() === 'ar' ? "تحرير {$freedByCodeChange} كود من حسابات محذوفة لديها قيود" : "Freed {$freedByCodeChange} code(s) from deleted accounts with transactions";
+            }
+            if ($deactivatedFreed > 0) {
+                $parts[] = app()->getLocale() === 'ar' ? "تحرير {$deactivatedFreed} كود من حسابات معطّلة" : "Freed {$deactivatedFreed} code(s) from deactivated accounts";
+            }
+            $msg = implode('. ', $parts);
+            return redirect()->route('accounting.chart-of-accounts')->with('success', $msg);
+        }
+
+        $msg = app()->getLocale() === 'ar'
+            ? 'لا توجد حسابات محذوفة أو معطّلة لتنظيفها.'
+            : 'No deleted or deactivated accounts to clean.';
+        return redirect()->route('accounting.chart-of-accounts')->with('info', $msg);
     }
 
     /**
@@ -760,6 +972,73 @@ class AccountingController extends Controller
     public function financialReports()
     {
         return view('modules.accounting.financial-reports');
+    }
+
+    /**
+     * الميزانية العمومية
+     */
+    public function balanceSheet(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            $asOfDate = $request->get('as_of_date') ?: now()->format('Y-m-d');
+            $service = app(\App\Domain\Accounting\Services\FinancialReportsService::class);
+            $data = $service->balanceSheet($tenant->id, $asOfDate);
+            $data['tenant'] = $tenant;
+            $data['as_of_date'] = $asOfDate;
+            $data['print'] = $request->boolean('print', false);
+            return view('modules.accounting.reports.balance-sheet', $data);
+        } catch (\Throwable $e) {
+            \Log::error('Balance sheet error: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+            return redirect()->to(url('/accounting/financial-reports'))
+                ->with('error', (app()->getLocale() === 'ar' ? 'حدث خطأ في عرض الميزانية العمومية. ' : 'Error loading balance sheet. ') . (config('app.debug') ? $e->getMessage() : ''));
+        }
+    }
+
+    /**
+     * قائمة الدخل
+     */
+    public function incomeStatement(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            $fromDate = $request->get('from_date') ?: now()->startOfMonth()->format('Y-m-d');
+            $toDate = $request->get('to_date') ?: now()->format('Y-m-d');
+            $service = app(\App\Domain\Accounting\Services\FinancialReportsService::class);
+            $data = $service->incomeStatement($tenant->id, $fromDate, $toDate);
+            $data['tenant'] = $tenant;
+            $data['from_date'] = $fromDate;
+            $data['to_date'] = $toDate;
+            $data['print'] = $request->boolean('print', false);
+            return view('modules.accounting.reports.income-statement', $data);
+        } catch (\Throwable $e) {
+            \Log::error('Income statement error: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+            return redirect()->to(url('/accounting/financial-reports'))
+                ->with('error', (app()->getLocale() === 'ar' ? 'حدث خطأ في عرض قائمة الدخل. ' : 'Error loading income statement. ') . (config('app.debug') ? $e->getMessage() : ''));
+        }
+    }
+
+    /**
+     * قائمة التدفقات النقدية
+     */
+    public function cashFlowStatement(Request $request)
+    {
+        try {
+            $tenant = app('tenant');
+            $fromDate = $request->get('from_date') ?: now()->startOfMonth()->format('Y-m-d');
+            $toDate = $request->get('to_date') ?: now()->format('Y-m-d');
+            $service = app(\App\Domain\Accounting\Services\FinancialReportsService::class);
+            $data = $service->cashFlowStatementSimple($tenant->id, $fromDate, $toDate);
+            $data['tenant'] = $tenant;
+            $data['from_date'] = $fromDate;
+            $data['to_date'] = $toDate;
+            $data['print'] = $request->boolean('print', false);
+            return view('modules.accounting.reports.cash-flow-statement', $data);
+        } catch (\Throwable $e) {
+            \Log::error('Cash flow statement error: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+            return redirect()->to(url('/accounting/financial-reports'))
+                ->with('error', (app()->getLocale() === 'ar' ? 'حدث خطأ في عرض قائمة التدفقات النقدية. ' : 'Error loading cash flow statement. ') . (config('app.debug') ? $e->getMessage() : ''));
+        }
     }
 
     // Payment Vouchers (سندات الصرف)
@@ -1587,6 +1866,30 @@ class AccountingController extends Controller
                 ->get();
         }
 
+        // حسابات الذمم المدينة (للـ Modal إضافة عميل - حسابات فرعية تحتها)
+        // يشمل "عملاء" 1120 و"الذمم المدينة" وأي حساب من نوع receivable (قد يكون تحت أصول متداولة)
+        $parentReceivableAccounts = Account::where('tenant_id', $tenant->id)
+            ->where('account_type', 'asset')
+            ->where(function($q) {
+                $q->where('account_category', 'receivable')
+                  ->orWhere('name_ar', 'like', '%عملاء%')
+                  ->orWhere('name_ar', 'like', '%ذمم مدينة%')
+                  ->orWhere('name_ar', 'like', '%ذمم المدينة%')
+                  ->orWhere('name_en', 'like', '%receivable%')
+                  ->orWhere('name_en', 'like', '%customer%');
+            })
+            ->active()
+            ->orderBy('code')
+            ->get();
+
+        if ($parentReceivableAccounts->isEmpty()) {
+            $parentReceivableAccounts = Account::where('tenant_id', $tenant->id)
+                ->where('account_type', 'asset')
+                ->active()
+                ->orderBy('code')
+                ->get();
+        }
+
         // حسابات ضريبة القيمة المضافة
         $vatAccounts = Account::where('tenant_id', $tenant->id)
             ->where('account_type', 'liability')
@@ -1600,14 +1903,41 @@ class AccountingController extends Controller
             ->orderBy('code')
             ->get();
 
+        // حساب الضريبة الافتراضي (مطلوب للفاتورة الضريبية والمبسطة عند وجود ضريبة)
+        $defaultVatAccountId = $vatAccounts->isEmpty() ? null : $vatAccounts->first()->id;
+
+        // العملاء (مع حساباتهم الفرعية)
+        $customers = \App\Models\Customer::where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->with('accountingAccount')
+            ->orderBy('name')
+            ->get();
+
+        // معدلات الضريبة
+        $taxRates = \App\Models\TaxRate::where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->get();
+
         // توليد رقم الفاتورة
         $invoiceNumber = Invoice::generateInvoiceNumber($tenant->id);
 
+        $zatcaEnabled = config('merp.zatca.enabled', false);
+        $accountRoleService = app(\App\Domain\Accounting\Services\AccountRoleService::class);
+        $isMappingConfigured = $accountRoleService->isFullyConfigured($tenant->id);
+
         return view('modules.accounting.sales-invoice-create', compact(
             'revenueAccounts', 
-            'receivableAccounts', 
+            'receivableAccounts',
+            'parentReceivableAccounts',
             'vatAccounts', 
-            'invoiceNumber'
+            'defaultVatAccountId',
+            'customers',
+            'taxRates',
+            'invoiceNumber',
+            'tenant',
+            'zatcaEnabled',
+            'isMappingConfigured'
         ));
     }
 
@@ -1619,18 +1949,35 @@ class AccountingController extends Controller
         $tenant = app('tenant');
         $user = auth()->user();
 
-        $validated = $request->validate([
+        $rules = [
+            'invoice_number' => 'required|string|max:100',
             'invoice_date' => 'required|date',
             'due_date' => 'nullable|date|after_or_equal:invoice_date',
             'invoice_type' => 'required|in:فاتورة_ضريبية,فاتورة_مبسطة,فاتورة_تصدير,فاتورة_استيراد',
+            'customer_id' => ['nullable', 'uuid', Rule::exists('customers', 'id')->where('tenant_id', $tenant->id)],
+            'receivable_account_id' => [
+                'nullable',
+                Rule::exists('accounting_accounts', 'id')->where(function ($q) use ($tenant) {
+                    $q->where('tenant_id', $tenant->id)->where('account_type', 'asset');
+                }),
+            ],
             'customer_name' => 'required|string|max:255',
-            'customer_tax_number' => 'nullable|string|max:50',
+            'customer_tax_number' => ['nullable', 'string', 'max:50', 'regex:/^3\d{13}3$/'],
             'customer_address' => 'nullable|string',
             'customer_phone' => 'nullable|string|max:20',
             'customer_email' => 'nullable|email|max:255',
-            'revenue_account_id' => 'required|exists:accounting_accounts,id',
-            'receivable_account_id' => 'required|exists:accounting_accounts,id',
-            'vat_account_id' => 'nullable|exists:accounting_accounts,id',
+            'revenue_account_id' => [
+                'required',
+                Rule::exists('accounting_accounts', 'id')->where(function ($q) use ($tenant) {
+                    $q->where('tenant_id', $tenant->id)->where('account_type', 'revenue');
+                }),
+            ],
+            'vat_account_id' => [
+                'nullable',
+                Rule::exists('accounting_accounts', 'id')->where(function ($q) use ($tenant) {
+                    $q->where('tenant_id', $tenant->id)->where('account_type', 'liability');
+                }),
+            ],
             'vat_rate' => 'required|numeric|min:0|max:100',
             'discount_amount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string',
@@ -1639,7 +1986,29 @@ class AccountingController extends Controller
             'items.*.quantity' => 'required|numeric|min:0.01',
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.unit' => 'nullable|string|max:50',
+        ];
+
+        // الفاتورة الضريبية (B2B) تتطلب الرقم الضريبي للعميل (15 رقم - يبدأ وينتهي بـ 3)
+        if ($request->input('invoice_type') === 'فاتورة_ضريبية') {
+            $rules['customer_tax_number'] = ['required', 'string', 'size:15', 'regex:/^3\d{13}3$/'];
+        }
+
+        $validated = $request->validate($rules, [
+            'customer_tax_number.required' => app()->getLocale() === 'ar' ? 'الرقم الضريبي مطلوب للفاتورة الضريبية (B2B)' : 'Tax number is required for tax invoice (B2B)',
+            'customer_tax_number.regex' => app()->getLocale() === 'ar' ? 'الرقم الضريبي يجب أن يكون 15 رقماً ويبدأ وينتهي بـ 3' : 'Tax number must be 15 digits, start and end with 3',
         ]);
+
+        $receivableAccountId = $validated['receivable_account_id'] ?? null;
+        if (!$receivableAccountId && !empty($validated['customer_id'])) {
+            $customer = \App\Models\Customer::where('tenant_id', $tenant->id)->find($validated['customer_id']);
+            $receivableAccountId = $customer?->accounting_account_id;
+        }
+        if (!$receivableAccountId) {
+            return redirect()->back()->withInput()->withErrors([
+                'receivable_account_id' => app()->getLocale() === 'ar' ? 'حدد حساب الذمم المدينة أو اختر عميلاً له حساب' : 'Select receivable account or a customer with an account',
+            ]);
+        }
+        $validated['receivable_account_id'] = $receivableAccountId;
 
         // حساب المجاميع
         $subtotal = 0;
@@ -1652,11 +2021,39 @@ class AccountingController extends Controller
         $vatAmount = ($subtotal - $discountAmount) * ($vatRate / 100);
         $total = $subtotal - $discountAmount + $vatAmount;
 
-        DB::transaction(function() use ($tenant, $user, $validated, $subtotal, $discountAmount, $vatAmount, $total, $request) {
+        // حساب الضريبة: إذا كانت هناك ضريبة ولم يُختر حساب ضريبة، نختار الأول تلقائياً
+        $vatAccountId = $validated['vat_account_id'] ?? null;
+        if ($vatAmount > 0 && !$vatAccountId) {
+            $defaultVat = Account::where('tenant_id', $tenant->id)
+                ->where('account_type', 'liability')
+                ->where(function($q) {
+                    $q->where('account_category', 'vat')
+                      ->orWhere('name_ar', 'like', '%ضريبة%')
+                      ->orWhere('name_en', 'like', '%vat%');
+                })
+                ->active()
+                ->orderBy('code')
+                ->first();
+            $vatAccountId = $defaultVat?->id;
+        }
+
+        // بيانات البائع من الشركة (لتوافق ZATCA والضريبة)
+        $sellerName = $tenant->name ?? config('merp.name', 'MERP');
+        $sellerTaxNumber = $tenant->tax_number ?? null;
+        $sellerAddress = $tenant->address ?? null;
+        if ($tenant->city ?? null) {
+            $sellerAddress = trim(($sellerAddress ?? '') . ' ' . ($tenant->city ?? ''));
+        }
+        if ($tenant->country ?? null) {
+            $sellerAddress = trim(($sellerAddress ?? '') . ' ' . ($tenant->country ?? ''));
+        }
+
+        DB::transaction(function() use ($tenant, $user, $validated, $subtotal, $discountAmount, $vatAmount, $total, $vatAccountId, $sellerName, $sellerTaxNumber, $sellerAddress) {
             // إنشاء الفاتورة
             $invoice = Invoice::create([
                 'tenant_id' => $tenant->id,
-                'invoice_number' => $request->invoice_number,
+                'customer_id' => $validated['customer_id'] ?? null,
+                'invoice_number' => $validated['invoice_number'],
                 'invoice_date' => $validated['invoice_date'],
                 'due_date' => $validated['due_date'] ?? null,
                 'invoice_type' => $validated['invoice_type'],
@@ -1666,6 +2063,9 @@ class AccountingController extends Controller
                 'customer_address' => $validated['customer_address'] ?? null,
                 'customer_phone' => $validated['customer_phone'] ?? null,
                 'customer_email' => $validated['customer_email'] ?? null,
+                'seller_name' => $sellerName,
+                'seller_tax_number' => $sellerTaxNumber,
+                'seller_address' => $sellerAddress,
                 'subtotal' => $subtotal,
                 'vat_rate' => $validated['vat_rate'],
                 'vat_amount' => $vatAmount,
@@ -1673,22 +2073,29 @@ class AccountingController extends Controller
                 'total' => $total,
                 'revenue_account_id' => $validated['revenue_account_id'],
                 'receivable_account_id' => $validated['receivable_account_id'],
-                'vat_account_id' => $validated['vat_account_id'] ?? null,
+                'vat_account_id' => $vatAccountId,
                 'notes' => $validated['notes'] ?? null,
                 'created_by' => $user->id,
             ]);
 
-            // إضافة البنود
+            // إضافة البنود (أسماء الأعمدة في الجدول: item_name, item_description, subtotal, total)
             $lineNumber = 1;
             foreach ($validated['items'] as $item) {
+                $lineTotal = $item['quantity'] * $item['unit_price'];
                 InvoiceItem::create([
                     'invoice_id' => $invoice->id,
                     'line_number' => $lineNumber++,
-                    'description' => $item['description'],
+                    'item_name' => $item['description'],
+                    'item_description' => $item['description'],
+                    'unit' => $item['unit'] ?? null,
                     'quantity' => $item['quantity'],
                     'unit_price' => $item['unit_price'],
-                    'unit' => $item['unit'] ?? null,
-                    'total' => $item['quantity'] * $item['unit_price'],
+                    'discount_rate' => 0,
+                    'discount_amount' => 0,
+                    'subtotal' => $lineTotal,
+                    'vat_rate' => 0,
+                    'vat_amount' => 0,
+                    'total' => $lineTotal,
                 ]);
             }
         });
@@ -1705,23 +2112,56 @@ class AccountingController extends Controller
     {
         $tenant = app('tenant');
         $invoice = Invoice::where('tenant_id', $tenant->id)
-            ->with(['items', 'revenueAccount', 'receivableAccount', 'vatAccount', 'journalEntry', 'creator', 'issuer'])
+            ->with(['items', 'customer', 'revenueAccount', 'receivableAccount', 'vatAccount', 'journalEntry', 'creator', 'issuer'])
             ->findOrFail($id);
 
-        return view('modules.accounting.sales-invoice-show', compact('invoice'));
+        $accountRoleService = app(\App\Domain\Accounting\Services\AccountRoleService::class);
+        $isMappingConfigured = $accountRoleService->isFullyConfigured($tenant->id);
+
+        return view('modules.accounting.sales-invoice-show', compact('invoice', 'isMappingConfigured'));
     }
 
     /**
-     * إصدار الفاتورة وإنشاء القيد المحاسبي
+     * إصدار الفاتورة وإنشاء القيد المحاسبي + توافق ZATCA (QR وإرسال عند التفعيل).
+     * لا يسمح باعتماد الفاتورة إلا بعد تفعيل ربط ZATCA (compliance في sandbox أو production).
      */
     public function issueSalesInvoice($id)
     {
         $tenant = app('tenant');
         $invoice = Invoice::where('tenant_id', $tenant->id)->findOrFail($id);
 
-        $result = $invoice->issue();
+        if (!$tenant->isZatcaReadyForInvoicing()) {
+            return redirect()
+                ->back()
+                ->with('error', app()->getLocale() === 'ar'
+                    ? 'لا يمكن اعتماد الفاتورة قبل تفعيل ربط ZATCA. يرجى إكمال إعداد ZATCA من الإعدادات.'
+                    : 'Cannot approve invoice before ZATCA is connected. Please complete ZATCA setup in settings.')
+                ->with('zatca_redirect', url('/settings/zatca'));
+        }
+
+        $postingService = app(\App\Domain\Accounting\Services\AccountingPostingService::class);
+        $result = $postingService->postSalesInvoice($invoice->id);
         
         if ($result['success']) {
+            $invoice->refresh();
+            $zatca = app(ZatcaService::class);
+            try {
+                $qr = $zatca->generateQrCode($invoice, $tenant);
+                $invoice->zatca_qr_code = $qr;
+                $invoice->save();
+            } catch (\Throwable $e) {
+                \Log::warning('ZATCA QR generation failed: ' . $e->getMessage());
+            }
+            if (config('merp.zatca.enabled')) {
+                try {
+                    $submit = $zatca->submitInvoice($invoice);
+                    $invoice->zatca_submitted_at = $submit['success'] ? now() : null;
+                    $invoice->zatca_status = $submit['success'] ? 'مرسلة' : ($submit['message'] ? 'مرفوضة' : 'غير_مرسلة');
+                    $invoice->save();
+                } catch (\Throwable $e) {
+                    \Log::warning('ZATCA submit failed: ' . $e->getMessage());
+                }
+            }
             return redirect()
                 ->back()
                 ->with('success', app()->getLocale() === 'ar' 
@@ -1759,6 +2199,150 @@ class AccountingController extends Controller
             ->route('accounting.sales-invoices')
             ->with('success', app()->getLocale() === 'ar' ? 'تم حذف الفاتورة بنجاح' : 'Invoice deleted successfully');
     }
+
+    /**
+     * طباعة فاتورة المبيعات (تصميم متوافق مع ZATCA وهيئة الزكاة والضريبة)
+     */
+    public function printSalesInvoice($id)
+    {
+        $tenant = app('tenant');
+        $invoice = Invoice::where('tenant_id', $tenant->id)
+            ->with(['items', 'receivableAccount', 'revenueAccount', 'vatAccount'])
+            ->findOrFail($id);
+
+        return view('modules.accounting.sales-invoice-print', compact('invoice', 'tenant'));
+    }
+
+    /**
+     * إضافة عميل سريع من Modal (يُنشئ حساباً تحت الذمم المدينة في شجرة الحسابات)
+     */
+    public function storeCustomerQuick(Request $request)
+    {
+        $tenant = app('tenant');
+        try {
+        try {
+            $validated = $request->validate([
+                'name' => 'required|string|max:255',
+                'tax_number' => 'nullable|string|max:50',
+                'phone' => 'nullable|string|max:20',
+                'email' => 'nullable|email|max:255',
+                'address' => 'nullable|string',
+                'parent_account_id' => [
+                    'required',
+                    Rule::exists('accounting_accounts', 'id')->where(function ($q) use ($tenant) {
+                        $q->where('tenant_id', $tenant->id);
+                    }),
+                ],
+            ]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $first = collect($e->errors())->flatten()->first();
+            return response()->json([
+                'success' => false,
+                'message' => $first ?: (app()->getLocale() === 'ar' ? 'بيانات غير صحيحة' : 'Invalid data'),
+            ], 422);
+        }
+
+        $parentAccount = Account::where('tenant_id', $tenant->id)->find($validated['parent_account_id']);
+        if (!$parentAccount) {
+            return response()->json([
+                'success' => false,
+                'message' => app()->getLocale() === 'ar' ? 'الحساب الأب غير موجود أو محذوف' : 'Parent account not found or deleted',
+            ], 422);
+        }
+
+        // توليد كود الحساب (يتحقق من المحذوفة أيضاً)
+        $baseCode = preg_replace('/-\d+$/', '', trim($parentAccount->code));
+        $lastChild = Account::withTrashed()
+            ->where('tenant_id', $tenant->id)
+            ->where('parent_id', $parentAccount->id)
+            ->where('code', 'like', $baseCode . '-%')
+            ->orderBy('code', 'desc')
+            ->first();
+
+        $suffix = '001';
+        if ($lastChild && preg_match('/-(\d+)$/', $lastChild->code, $m)) {
+            $suffix = str_pad(intval($m[1]) + 1, 3, '0', STR_PAD_LEFT);
+        }
+        $accountCode = $baseCode . '-' . $suffix;
+
+        $attempts = 0;
+        while ($attempts < 50) {
+            $conflict = Account::withTrashed()->where('tenant_id', $tenant->id)->where('code', $accountCode)->first();
+            if (!$conflict) break;
+            if ($conflict->trashed() || !$conflict->is_active) {
+                $prefix = $conflict->trashed() ? 'DEL_' : 'ARCHIVED_';
+                $conflict->code = $prefix . substr($conflict->id, 0, 8) . '_' . $accountCode;
+                $conflict->saveQuietly();
+                break;
+            }
+            $attempts++;
+            preg_match('/-(\d+)$/', $accountCode, $m);
+            $next = isset($m[1]) ? intval($m[1]) + 1 : 1;
+            $accountCode = $baseCode . '-' . str_pad($next, 3, '0', STR_PAD_LEFT);
+        }
+
+        try {
+            $account = Account::create([
+                'tenant_id' => $tenant->id,
+                'code' => $accountCode,
+                'name_ar' => $validated['name'],
+                'name_en' => $validated['name'],
+                'parent_id' => $parentAccount->id,
+                'account_type' => 'asset',
+                'account_category' => 'receivable',
+                'balance_type' => 'debit',
+                'opening_balance' => 0,
+                'current_balance' => 0,
+                'is_active' => true,
+                'is_system' => false,
+                'is_postable' => true,
+                'allow_negative_balance' => false,
+                'notes' => 'حساب عميل: ' . $validated['name'],
+            ]);
+
+            $customer = \App\Models\Customer::create([
+                'tenant_id' => $tenant->id,
+                'name' => $validated['name'],
+                'vat_number' => $validated['tax_number'] ?? null,
+                'email' => $validated['email'] ?? null,
+                'phone' => $validated['phone'] ?? null,
+                'address' => $validated['address'] ?? null,
+                'accounting_account_id' => $account->id,
+                'is_active' => true,
+            ]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Log::error('storeCustomerQuick: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => app()->getLocale() === 'ar'
+                    ? 'فشل إنشاء الحساب (كود مكرر). جرّب تنظيف الأكواد من شجرة الحسابات.'
+                    : 'Failed to create account (duplicate code). Try cleaning codes from chart of accounts.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => app()->getLocale() === 'ar' ? 'تم إضافة العميل بنجاح' : 'Customer added successfully',
+            'account' => [
+                'id' => $account->id,
+                'code' => $account->code,
+                'name_ar' => $account->name_ar,
+                'name_en' => $account->name_en,
+            ],
+            'customer' => isset($customer) ? [
+                'id' => $customer->id,
+                'name' => $customer->name,
+            ] : null,
+        ]);
+        } catch (\Throwable $e) {
+            \Log::error('storeCustomerQuick: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+            $msg = app()->getLocale() === 'ar'
+                ? 'حدث خطأ: ' . (config('app.debug') ? $e->getMessage() : 'يرجى المحاولة مرة أخرى أو مراجعة السجلات.')
+                : 'Error: ' . (config('app.debug') ? $e->getMessage() : 'Please try again or check logs.');
+            return response()->json(['success' => false, 'message' => $msg], 422);
+        }
+    }
+
 }
 
 

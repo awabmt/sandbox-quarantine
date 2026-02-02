@@ -40,21 +40,21 @@
             min-height: 100vh;
         }
 
-        /* Sidebar Styles */
+        /* Sidebar Styles - مطابقة مع الوثيقة: 240px */
         .hr-sidebar {
-            width: 280px;
-            background: linear-gradient(180deg, #1e3a5f 0%, #0f1f2e 100%);
+            width: 240px;
+            background: linear-gradient(180deg, #1A237E 0%, #0f1f2e 100%);
             position: fixed;
             height: 100vh;
             overflow-y: auto;
             z-index: 1000;
-            box-shadow: 4px 0 20px rgba(0, 0, 0, 0.1);
-            transition: all 0.3s ease;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 300ms ease-in-out;
         }
         
-        /* Collapsed Sidebar */
+        /* Collapsed Sidebar - مطابقة مع الوثيقة: 64px */
         .hr-sidebar.collapsed {
-            width: 80px;
+            width: 64px;
         }
         
         .hr-sidebar.collapsed .brand-logo-container,
@@ -380,42 +380,52 @@
             transform: rotate(90deg);
         }
 
-        /* Main Content */
+        /* Main Content - مطابقة مع الوثيقة: padding 24px */
         .hr-main {
             flex: 1;
-            margin-right: 280px;
+            margin-{{ app()->getLocale() === 'ar' ? 'right' : 'left' }}: 240px;
             min-height: 100vh;
-            transition: margin 0.3s ease;
+            transition: margin 300ms ease-in-out;
         }
 
         [dir="ltr"] .hr-main {
             margin-right: 0;
-            margin-left: 280px;
+            margin-left: 240px;
         }
         
         .hr-sidebar.collapsed ~ .hr-main {
-            margin-right: 80px;
+            margin-{{ app()->getLocale() === 'ar' ? 'right' : 'left' }}: 64px;
         }
         
         [dir="ltr"] .hr-sidebar.collapsed ~ .hr-main {
             margin-right: 0;
-            margin-left: 80px;
+            margin-left: 64px;
+        }
+        
+        .hr-content {
+            padding: 24px;
+            background: #F5F5F5;
         }
 
         .hr-topbar {
             background: white;
-            padding: 20px 30px;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+            padding: 16px 24px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.05);
             display: flex;
             justify-content: space-between;
             align-items: center;
+            height: 64px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
         }
 
         .page-title {
-            font-size: 1.75rem;
-            font-weight: 800;
-            color: #1e3a5f;
+            font-size: 32px;
+            font-weight: 700;
+            color: #1A237E;
             margin: 0;
+            line-height: 1.6;
         }
 
         .topbar-actions {
@@ -542,27 +552,27 @@
             font-weight: 600;
         }
 
-        /* Card Styles */
+        /* Card Styles - مطابقة مع الوثيقة */
         .card-merp-modern {
             background: white;
-            border-radius: 16px;
-            padding: 25px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-            border: 1px solid rgba(30, 58, 95, 0.08);
-            transition: all 0.3s ease;
+            border-radius: 4px;
+            padding: 24px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            border: 1px solid #DEE2E6;
+            transition: all 300ms ease-in-out;
         }
 
         .card-merp-modern:hover {
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
             transform: translateY(-2px);
         }
 
         .card-merp-gradient {
-            background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%);
+            background: linear-gradient(135deg, #26C6DA 0%, #1E88E5 100%);
             color: white;
-            border-radius: 16px;
-            padding: 25px;
-            box-shadow: 0 8px 24px rgba(0, 168, 156, 0.3);
+            border-radius: 4px;
+            padding: 24px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
         }
 
         .module-icon-modern {
@@ -679,7 +689,7 @@
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'الرئيسية' : 'Main' }}</div>
                     <div class="menu-item">
-                        <a href="{{ route('modules.hr.dashboard') }}" class="menu-link {{ request()->routeIs('modules.hr.dashboard') || request()->routeIs('modules.hr.index') ? 'active' : '' }}">
+                        <a href="{{ route('modules.hr.index') }}" class="menu-link {{ request()->routeIs('modules.hr.dashboard') || request()->routeIs('modules.hr.index') ? 'active' : '' }}">
                             <i class="bi bi-speedometer2"></i>
                             <span>{{ app()->getLocale() === 'ar' ? 'لوحة التحكم' : 'Dashboard' }}</span>
                         </a>
@@ -1105,7 +1115,7 @@
             if (savedState === 'true') {
                 sidebar.classList.add('collapsed');
                 if (mainContent) {
-                    mainContent.style.margin{{ app()->getLocale() === 'ar' ? 'Right' : 'Left' }} = '80px';
+                    mainContent.style.margin{{ app()->getLocale() === 'ar' ? 'Right' : 'Left' }} = '64px';
                 }
             }
             
@@ -1118,12 +1128,12 @@
                     // Save state to localStorage
                     localStorage.setItem('hrSidebarCollapsed', isCollapsed);
                     
-                    // Adjust main content margin
+                    // Adjust main content margin - مطابقة مع الوثيقة
                     if (mainContent) {
                         if (isCollapsed) {
-                            mainContent.style.margin{{ app()->getLocale() === 'ar' ? 'Right' : 'Left' }} = '80px';
+                            mainContent.style.margin{{ app()->getLocale() === 'ar' ? 'Right' : 'Left' }} = '64px';
                         } else {
-                            mainContent.style.margin{{ app()->getLocale() === 'ar' ? 'Right' : 'Left' }} = '280px';
+                            mainContent.style.margin{{ app()->getLocale() === 'ar' ? 'Right' : 'Left' }} = '240px';
                         }
                     }
                 });

@@ -10,8 +10,8 @@
             <div class="col-lg-6 mb-5 mb-lg-0">
                 <h1 class="display-4 fw-bold mb-4 animate-fade-in-up" style="color: white; font-size: 2.2rem;">
                     {{ app()->getLocale() === 'ar' 
-                        ? 'منصة متكاملة لإدارة الموارد، الحسابات، المشاريع، المخزون والصيانة في نظام واحد' 
-                        : 'Integrated Platform for Managing Resources, Accounts, Projects, Inventory and Maintenance in One System' }}
+                        ? 'منصة متكاملة لإدارة الموارد فقط' 
+                        : 'Integrated Platform for Resource Management Only' }}
                 </h1>
                 <p class="lead mb-4 opacity-90 animate-fade-in-up delay-1" style="color: white; font-size: 0.95rem;">
                     {{ app()->getLocale() === 'ar' 
@@ -30,7 +30,7 @@
                         box-shadow: 0 4px 15px rgba(43, 91, 164, 0.3);
                         transition: all 0.3s ease;
                     " onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 20px rgba(43, 91, 164, 0.4)'" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 15px rgba(43, 91, 164, 0.3)'">
-                        <i class="bi bi-tags me-2"></i>{{ app()->getLocale() === 'ar' ? 'استعرض الباقات' : 'Browse Packages' }}
+                        <i class="bi bi-tags me-2"></i>{{ app()->getLocale() === 'ar' ? 'استعرض الأنظمة' : 'Browse Systems' }}
                     </a>
                     <a href="#modules" class="btn btn-outline-light btn-lg px-4 btn-hero-outline" style="
                         background: white;
@@ -57,61 +57,6 @@
                         <i class="bi bi-phone me-2"></i>{{ app()->getLocale() === 'ar' ? 'التطبيق المحمول' : 'Mobile App' }}
                     </a>
                 </div>
-                
-                <!-- Stats Section -->
-                <div class="row mt-5 g-3 animate-fade-in-up delay-3">
-                    <div class="col-4">
-                        <div class="stat-card" style="
-                            background: rgba(255, 255, 255, 0.1);
-                            backdrop-filter: blur(10px);
-                            border-radius: 12px;
-                            padding: 20px;
-                            text-align: center;
-                        ">
-                            <div class="stat-number" style="
-                                font-size: 1.8rem;
-                                font-weight: 900;
-                                color: #ffffff !important;
-                                margin-bottom: 5px;
-                            ">500+</div>
-                            <div class="small opacity-75" style="color: rgba(255, 255, 255, 0.8); font-size: 0.85rem;">{{ app()->getLocale() === 'ar' ? 'عميل نشط' : 'Active Clients' }}</div>
-                        </div>
-                    </div>
-                    <div class="col-4">
-                        <div class="stat-card" style="
-                            background: rgba(255, 255, 255, 0.1);
-                            backdrop-filter: blur(10px);
-                            border-radius: 12px;
-                            padding: 20px;
-                            text-align: center;
-                        ">
-                            <div class="stat-number" style="
-                                font-size: 1.8rem;
-                                font-weight: 900;
-                                color: #ffffff !important;
-                                margin-bottom: 5px;
-                            ">1,000K</div>
-                            <div class="small opacity-75" style="color: rgba(255, 255, 255, 0.8); font-size: 0.85rem;">{{ app()->getLocale() === 'ar' ? 'عملية شهرياً' : 'Monthly Operations' }}</div>
-                        </div>
-                    </div>
-                    <div class="col-4">
-                        <div class="stat-card" style="
-                            background: rgba(255, 255, 255, 0.1);
-                            backdrop-filter: blur(10px);
-                            border-radius: 12px;
-                            padding: 20px;
-                            text-align: center;
-                        ">
-                            <div class="stat-number" style="
-                                font-size: 1.8rem;
-                                font-weight: 900;
-                                color: #ffffff !important;
-                                margin-bottom: 5px;
-                            ">99.9%</div>
-                            <div class="small opacity-75" style="color: rgba(255, 255, 255, 0.8); font-size: 0.85rem;">{{ app()->getLocale() === 'ar' ? 'وقت التشغيل' : 'Uptime' }}</div>
-                        </div>
-                    </div>
-                </div>
             </div>
             <div class="col-lg-6 text-center animate-fade-in-up delay-2">
                 <div class="position-relative">
@@ -134,6 +79,154 @@
     </div>
 </div>
 
+<!-- Modules Section -->
+<section class="modules-showcase" id="modules" style="padding: 100px 0; background: #f8fafc;">
+    <div class="container">
+        <div class="section-head">
+            <span class="section-tag">{{ app()->getLocale() === 'ar' ? 'الأنظمة' : 'Systems' }}</span>
+            <h2 class="section-heading">
+                {{ app()->getLocale() === 'ar' ? 'أنظمتنا المتكاملة' : 'Our Integrated Systems' }}
+            </h2>
+            <p class="section-subheading">
+                {{ app()->getLocale() === 'ar' 
+                    ? 'مجموعة شاملة من الأنظمة المتكاملة لإدارة جميع جوانب عملك بكفاءة عالية' 
+                    : 'Comprehensive integrated systems for efficient management of all aspects of your business' }}
+            </p>
+        </div>
+
+        <div class="row g-4">
+            @php
+            $modules = [
+                [
+                    'icon' => 'bi-people-fill',
+                    'icon_bg' => 'linear-gradient(135deg, #3B82F6 0%, #60A5FA 100%)',
+                    'name_ar' => 'الموارد البشرية',
+                    'name_en' => 'Human Resources',
+                    'desc_ar' => 'إدارة كاملة للموظفين والرواتب والحضور والإجازات مع تقارير تفصيلية',
+                    'desc_en' => 'Complete employee, payroll, attendance, and leave management with detailed reports'
+                ],
+                [
+                    'icon' => 'bi-calculator-fill',
+                    'icon_bg' => 'linear-gradient(135deg, #10B981 0%, #34D399 100%)',
+                    'name_ar' => 'المحاسبة المالية',
+                    'name_en' => 'Financial Accounting',
+                    'desc_ar' => 'إدارة مالية متكاملة مع الحسابات العامة والفواتير والتقارير المالية',
+                    'desc_en' => 'Integrated financial management with general ledger, invoicing, and financial reports'
+                ],
+                [
+                    'icon' => 'bi-box-seam-fill',
+                    'icon_bg' => 'linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%)',
+                    'name_ar' => 'إدارة المخزون والمشتريات',
+                    'name_en' => 'Inventory & Purchasing Management',
+                    'desc_ar' => 'إدارة المخزون والمستودعات والطلبات والمشتريات مع تتبع دقيق للمواد والمنتجات',
+                    'desc_en' => 'Inventory, warehouse, orders, and purchasing management with accurate material and product tracking'
+                ],
+                [
+                    'icon' => 'bi-cart-fill',
+                    'icon_bg' => 'linear-gradient(135deg, #EC4899 0%, #F472B6 100%)',
+                    'name_ar' => 'المبيعات وخدمة العملاء',
+                    'name_en' => 'Sales & Customer Service',
+                    'desc_ar' => 'إدارة شاملة للمبيعات والعروض والعقود وخدمة العملاء مع تتبع العملاء والمبيعات',
+                    'desc_en' => 'Comprehensive sales, contracts, and customer service management with customer and sales tracking'
+                ],
+                [
+                    'icon' => 'bi-kanban-fill',
+                    'icon_bg' => 'linear-gradient(135deg, #8B5CF6 0%, #A78BFA 100%)',
+                    'name_ar' => 'إدارة المشاريع',
+                    'name_en' => 'Project Management',
+                    'desc_ar' => 'إدارة شاملة للمشاريع والمهام والفرق مع تتبع التقدم والموارد بكفاءة عالية',
+                    'desc_en' => 'Comprehensive project, task, and team management with efficient progress and resource tracking'
+                ],
+                [
+                    'icon' => 'bi-tools',
+                    'icon_bg' => 'linear-gradient(135deg, #EF4444 0%, #F87171 100%)',
+                    'name_ar' => 'الصيانة',
+                    'name_en' => 'Maintenance',
+                    'desc_ar' => 'إدارة الصيانة الوقائية والطارئة مع تتبع الأصول وطلبات الصيانة',
+                    'desc_en' => 'Preventive and emergency maintenance management with asset tracking and maintenance requests'
+                ],
+                [
+                    'icon' => 'bi-robot',
+                    'icon_bg' => 'linear-gradient(135deg, #9333EA 0%, #A855F7 100%)',
+                    'name_ar' => 'الذكاء الاصطناعي',
+                    'name_en' => 'Artificial Intelligence',
+                    'desc_ar' => 'خدمة إضافية متقدمة للذكاء الاصطناعي لجميع البرامج - ستطلق قريباً',
+                    'desc_en' => 'Advanced AI service add-on for all systems - Coming Soon',
+                    'coming_soon' => true
+                ]
+            ];
+            @endphp
+
+            @foreach($modules as $module)
+            <div class="col-lg-4 col-md-6">
+                <div class="module-card-modern" style="
+                    background: white;
+                    border-radius: 16px;
+                    padding: 40px 30px;
+                    text-align: center;
+                    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+                    transition: all 0.3s ease;
+                    height: 100%;
+                    display: flex;
+                    flex-direction: column;
+                    position: relative;
+                ">
+                    <!-- Module Icon -->
+                    <div style="
+                        width: 80px;
+                        height: 80px;
+                        background: {{ $module['icon_bg'] }};
+                        border-radius: 16px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        margin: 0 auto 25px;
+                        color: white;
+                        font-size: 2.5rem;
+                        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+                    ">
+                        <i class="bi {{ $module['icon'] }}"></i>
+                    </div>
+                    
+                    <!-- Module Title -->
+                    <h4 style="
+                        font-size: 1.3rem; /* Smaller */
+                        font-weight: 800;
+                        color: #1e3a5f;
+                        margin-bottom: 15px;
+                    ">
+                        {{ app()->getLocale() === 'ar' ? $module['name_ar'] : $module['name_en'] }}
+                        @if(isset($module['coming_soon']) && $module['coming_soon'])
+                            <span class="badge bg-warning text-dark ms-1" style="font-size: 0.7rem; padding: 4px 8px;">{{ app()->getLocale() === 'ar' ? 'قريباً' : 'Soon' }}</span>
+                        @endif
+                    </h4>
+                    
+                    <!-- Module Description -->
+                    <p style="
+                        font-size: 0.9rem; /* Smaller */
+                        color: #64748b;
+                        line-height: 1.7;
+                        margin-bottom: 30px;
+                        flex-grow: 1;
+                    ">
+                        {{ app()->getLocale() === 'ar' ? $module['desc_ar'] : $module['desc_en'] }}
+                    </p>
+                    
+                    <!-- Learn More Button -->
+                    <a href="{{ route('packages') }}" class="btn-merp-outline" style="
+                        width: 100%;
+                        justify-content: center;
+                        margin-top: auto;
+                    ">
+                        <span>{{ app()->getLocale() === 'ar' ? 'معرفة المزيد' : 'Learn More' }}</span>
+                        <i class="bi bi-arrow-{{ app()->getLocale() === 'ar' ? 'left' : 'right' }}"></i>
+                    </a>
+                </div>
+            </div>
+            @endforeach
+        </div>
+    </div>
+</section>
 
 <!-- Features Section -->
 <section class="features-modern">
@@ -141,7 +234,7 @@
         <div class="section-head">
             <span class="section-tag">{{ app()->getLocale() === 'ar' ? 'المميزات' : 'Features' }}</span>
             <h2 class="section-heading">
-                {{ app()->getLocale() === 'ar' ? 'كل ما تحتاجه في مكان واحد' : 'Everything You Need in One Place' }}
+                {{ app()->getLocale() === 'ar' ? 'مميزات منصة ميرب' : 'MERP Platform Features' }}
             </h2>
             <p class="section-subheading">
                 {{ app()->getLocale() === 'ar' 
@@ -216,123 +309,6 @@
                     <p class="feature-text">
                         {{ app()->getLocale() === 'ar' ? $feature['desc_ar'] : $feature['desc_en'] }}
                     </p>
-                </div>
-            </div>
-            @endforeach
-        </div>
-    </div>
-</section>
-
-<!-- Modules Section -->
-<section class="modules-showcase" id="modules" style="padding: 100px 0; background: #f8fafc;">
-    <div class="container">
-        <div class="row g-4">
-            @php
-            $modules = [
-                [
-                    'icon' => 'bi-kanban-fill',
-                    'icon_bg' => 'linear-gradient(135deg, #8B5CF6 0%, #A78BFA 100%)',
-                    'name_ar' => 'نظام إدارة المشاريع',
-                    'name_en' => 'Project Management System',
-                    'desc_ar' => 'إدارة شاملة للمشاريع والمهام والفرق مع تتبع التقدم والموارد بكفاءة عالية',
-                    'desc_en' => 'Comprehensive project, task, and team management with efficient progress and resource tracking'
-                ],
-                [
-                    'icon' => 'bi-people-fill',
-                    'icon_bg' => 'linear-gradient(135deg, #3B82F6 0%, #60A5FA 100%)',
-                    'name_ar' => 'نظام الموارد البشرية',
-                    'name_en' => 'Human Resources System',
-                    'desc_ar' => 'إدارة كاملة للموظفين والرواتب والحضور والإجازات مع تقارير تفصيلية',
-                    'desc_en' => 'Complete employee, payroll, attendance, and leave management with detailed reports'
-                ],
-                [
-                    'icon' => 'bi-calculator-fill',
-                    'icon_bg' => 'linear-gradient(135deg, #10B981 0%, #34D399 100%)',
-                    'name_ar' => 'نظام الحسابات والمالية',
-                    'name_en' => 'Accounts and Financial System',
-                    'desc_ar' => 'إدارة مالية متكاملة مع الحسابات العامة والفواتير والتقارير المالية',
-                    'desc_en' => 'Integrated financial management with general ledger, invoicing, and financial reports'
-                ],
-                [
-                    'icon' => 'bi-tools',
-                    'icon_bg' => 'linear-gradient(135deg, #EF4444 0%, #F87171 100%)',
-                    'name_ar' => 'نظام الصيانة',
-                    'name_en' => 'Maintenance System',
-                    'desc_ar' => 'إدارة الصيانة الوقائية والطارئة مع تتبع الأصول وطلبات الصيانة',
-                    'desc_en' => 'Preventive and emergency maintenance management with asset tracking and maintenance requests'
-                ],
-                [
-                    'icon' => 'bi-box-seam-fill',
-                    'icon_bg' => 'linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%)',
-                    'name_ar' => 'نظام المخزون',
-                    'name_en' => 'Inventory System',
-                    'desc_ar' => 'إدارة المخزون والمستودعات والطلبات مع تتبع دقيق للمواد والمنتجات',
-                    'desc_en' => 'Inventory, warehouse, and order management with accurate material and product tracking'
-                ]
-            ];
-            @endphp
-
-            @foreach($modules as $module)
-            <div class="col-lg-4 col-md-6">
-                <div class="module-card-modern" style="
-                    background: white;
-                    border-radius: 16px;
-                    padding: 40px 30px;
-                    text-align: center;
-                    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-                    transition: all 0.3s ease;
-                    height: 100%;
-                    display: flex;
-                    flex-direction: column;
-                    position: relative;
-                ">
-                    <!-- Module Icon -->
-                    <div style="
-                        width: 80px;
-                        height: 80px;
-                        background: {{ $module['icon_bg'] }};
-                        border-radius: 16px;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        margin: 0 auto 25px;
-                        color: white;
-                        font-size: 2.5rem;
-                        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-                    ">
-                        <i class="bi {{ $module['icon'] }}"></i>
-                    </div>
-                    
-                    <!-- Module Title -->
-                    <h4 style="
-                        font-size: 1.3rem; /* Smaller */
-                        font-weight: 800;
-                        color: #1e3a5f;
-                        margin-bottom: 15px;
-                    ">
-                        {{ app()->getLocale() === 'ar' ? $module['name_ar'] : $module['name_en'] }}
-                    </h4>
-                    
-                    <!-- Module Description -->
-                    <p style="
-                        font-size: 0.9rem; /* Smaller */
-                        color: #64748b;
-                        line-height: 1.7;
-                        margin-bottom: 30px;
-                        flex-grow: 1;
-                    ">
-                        {{ app()->getLocale() === 'ar' ? $module['desc_ar'] : $module['desc_en'] }}
-                    </p>
-                    
-                    <!-- Learn More Button -->
-                    <a href="{{ route('packages') }}" class="btn-merp-outline" style="
-                        width: 100%;
-                        justify-content: center;
-                        margin-top: auto;
-                    ">
-                        <span>{{ app()->getLocale() === 'ar' ? 'معرفة المزيد' : 'Learn More' }}</span>
-                        <i class="bi bi-arrow-{{ app()->getLocale() === 'ar' ? 'left' : 'right' }}"></i>
-                    </a>
                 </div>
             </div>
             @endforeach

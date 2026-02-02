@@ -5,6 +5,23 @@
 @section('module-icon', 'bi-calculator-fill')
 
 @section('content')
+@php $tenant = $tenant ?? app('tenant'); @endphp
+@if(!$tenant->isZatcaReadyForInvoicing())
+    <div class="alert alert-warning d-flex align-items-center flex-wrap gap-3 mb-4" style="border-radius: 12px; border: 2px solid #f59e0b;">
+        <i class="bi bi-exclamation-triangle-fill flex-shrink-0" style="font-size: 1.5rem; color: #d97706;"></i>
+        <div class="flex-grow-1" style="min-width: 200px;">
+            <strong>{{ app()->getLocale() === 'ar' ? 'لا يمكن اعتماد الفاتورة قبل تفعيل ربط ZATCA' : 'Cannot approve invoice before ZATCA is connected' }}</strong>
+            <p class="mb-0 mt-1 text-muted">{{ app()->getLocale() === 'ar' ? 'يمكنك إنشاء الفاتورة وحفظها كمسودة، لكن لإصدارها (اعتمادها) يجب إكمال إعداد الفوترة الإلكترونية من صفحة إعدادات ZATCA.' : 'You can create and save the invoice as draft, but to issue (approve) it you must complete e-invoicing setup from ZATCA settings page.' }}</p>
+        </div>
+        @if(auth()->user() && auth()->user()->role === 'owner')
+            <a href="{{ url('/settings/zatca') }}" class="btn btn-warning flex-shrink-0" style="text-decoration: none; white-space: nowrap; font-weight: 600;">
+                <i class="bi bi-shield-check {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>{{ app()->getLocale() === 'ar' ? 'إعداد ZATCA' : 'ZATCA Setup' }}
+            </a>
+        @else
+            <span class="badge bg-secondary flex-shrink-0" style="font-size: 0.9rem;">{{ app()->getLocale() === 'ar' ? 'يتطلب صلاحية المالك' : 'Owner access required' }}</span>
+        @endif
+    </div>
+@endif
 <div class="row g-4">
     <!-- الإحصائيات -->
     <div class="col-lg-3 col-md-6">

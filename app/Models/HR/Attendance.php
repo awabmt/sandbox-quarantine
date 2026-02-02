@@ -51,25 +51,24 @@ class Attendance extends Model
 
         static::saving(function ($attendance) {
             if ($attendance->check_in && $attendance->check_out) {
-                // Calculate working hours
                 $checkIn = Carbon::parse($attendance->check_in);
                 $checkOut = Carbon::parse($attendance->check_out);
                 $attendance->working_hours = $checkIn->diffInMinutes($checkOut);
 
-                // Calculate late minutes
-                $scheduledIn = Carbon::parse($attendance->scheduled_in);
+                $scheduledIn = $attendance->scheduled_in !== null && $attendance->scheduled_in !== ''
+                    ? Carbon::parse($attendance->scheduled_in)
+                    : Carbon::parse('09:00:00');
                 if ($checkIn->greaterThan($scheduledIn)) {
                     $attendance->late_minutes = $scheduledIn->diffInMinutes($checkIn);
                     $attendance->status = 'late';
                 }
 
-                // Calculate overtime
-                $scheduledOut = Carbon::parse($attendance->scheduled_out);
+                $scheduledOut = $attendance->scheduled_out !== null && $attendance->scheduled_out !== ''
+                    ? Carbon::parse($attendance->scheduled_out)
+                    : Carbon::parse('17:00:00');
                 if ($checkOut->greaterThan($scheduledOut)) {
                     $attendance->overtime_minutes = $scheduledOut->diffInMinutes($checkOut);
                 }
-
-                // Calculate early leave
                 if ($checkOut->lessThan($scheduledOut)) {
                     $attendance->early_leave_minutes = $checkOut->diffInMinutes($scheduledOut);
                 }

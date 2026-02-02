@@ -970,6 +970,12 @@
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'المعاملات' : 'Transactions' }}</div>
                     <div class="menu-item">
+                        <a href="{{ url('/accounting/customers') }}" class="menu-link {{ request()->is('accounting/customers*') ? 'active' : '' }}">
+                            <i class="bi bi-people-fill"></i>
+                            <span>{{ app()->getLocale() === 'ar' ? 'العملاء' : 'Customers' }}</span>
+                        </a>
+                    </div>
+                    <div class="menu-item">
                         <a href="{{ route('accounting.sales-invoices') }}" class="menu-link {{ request()->routeIs('accounting.sales-invoice*') ? 'active' : '' }}">
                             <i class="bi bi-receipt"></i>
                             <span>{{ app()->getLocale() === 'ar' ? 'فواتير المبيعات' : 'Sales Invoices' }}</span>
@@ -1027,6 +1033,27 @@
                 <!-- النظام -->
                 <div class="menu-section">
                     <div class="menu-section-title">{{ app()->getLocale() === 'ar' ? 'النظام' : 'System' }}</div>
+                    @if(auth()->user() && in_array(auth()->user()->role, ['owner', 'admin', 'accountant']))
+                    <div class="menu-item">
+                        <a href="{{ url('/accounting/settings/account-mapping') }}" class="menu-link {{ request()->is('accounting/settings/account-mapping*') ? 'active' : '' }}">
+                            <i class="bi bi-diagram-3"></i>
+                            <span>{{ app()->getLocale() === 'ar' ? 'ربط الحسابات' : 'Account Mapping' }}</span>
+                        </a>
+                    </div>
+                    <div class="menu-item">
+                        <a href="{{ route('accounting.tax-settings') }}" class="menu-link {{ request()->routeIs('accounting.tax-settings*') ? 'active' : '' }}">
+                            <i class="bi bi-percent"></i>
+                            <span>{{ app()->getLocale() === 'ar' ? 'إعدادات الضريبة' : 'Tax Settings' }}</span>
+                        </a>
+                    </div>
+                    <div class="menu-item">
+                        <a href="{{ url('/settings/zatca') }}" class="menu-link">
+                            <i class="bi bi-shield-check"></i>
+                            <span>{{ app()->getLocale() === 'ar' ? 'إعدادات الضريبة / ZATCA' : 'Tax / ZATCA Settings' }}</span>
+                            <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.75rem; opacity: 0.7;"></i>
+                        </a>
+                    </div>
+                    @endif
                     <div class="menu-item">
                         <a href="{{ route('dashboard') }}" class="menu-link">
                             <i class="bi bi-house-door"></i>
@@ -1233,7 +1260,28 @@
         .notification-alert i {
             flex-shrink: 0;
         }
+
+        /* Searchable Select */
+        .select-search-wrapper { position: relative; margin-bottom: 0; }
+        .select-search-input {
+            width: 100%; margin-bottom: 6px; padding: 6px 10px 6px 32px;
+            font-size: 0.875rem; border: 1px solid #dee2e6; border-radius: 6px;
+        }
+        [dir="rtl"] .select-search-input {
+            padding: 6px 32px 6px 10px;
+        }
+        .select-search-wrapper .select-search-input:focus {
+            border-color: #86b7fe; outline: 0; box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+        }
+        .select-search-wrapper .select-search-icon {
+            position: absolute; top: 8px; left: 10px;
+            color: #6c757d; pointer-events: none; z-index: 2; font-size: 0.9rem;
+        }
+        [dir="rtl"] .select-search-wrapper .select-search-icon {
+            left: auto; right: 10px;
+        }
     </style>
+    
     
     <!-- Sidebar Toggle Script -->
     <script>
@@ -1271,9 +1319,41 @@
             });
         }
         });
-        
+
+        // Searchable Select - بحث داخل القوائم المنسدلة
+        function initSelectSearch() {
+            document.querySelectorAll('.form-select.select-searchable').forEach(function(select) {
+                if (select.closest('.select-search-wrapper')) return;
+                var wrapper = document.createElement('div');
+                wrapper.className = 'select-search-wrapper';
+                select.parentNode.insertBefore(wrapper, select);
+                var icon = document.createElement('i');
+                icon.className = 'bi bi-search select-search-icon';
+                var input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'form-control form-control-sm select-search-input';
+                input.placeholder = '{{ app()->getLocale() === "ar" ? "بحث..." : "Search..." }}';
+                input.setAttribute('autocomplete', 'off');
+                wrapper.appendChild(icon);
+                wrapper.appendChild(input);
+                wrapper.appendChild(select);
+            });
+        }
+        document.addEventListener('DOMContentLoaded', initSelectSearch);
+        document.addEventListener('input', function(e) {
+            if (!e.target.classList.contains('select-search-input')) return;
+            var wrapper = e.target.closest('.select-search-wrapper');
+            if (!wrapper) return;
+            var select = wrapper.querySelector('select');
+            if (!select) return;
+            var q = e.target.value.toLowerCase().trim();
+            [].forEach.call(select.options, function(opt) {
+                if (opt.value === '') { opt.hidden = false; return; }
+                opt.hidden = q !== '' && opt.text.toLowerCase().indexOf(q) === -1;
+            });
+        });
     </script>
-        <script src="{{ asset('js/merp-loader.js') }}"></script>
+        {{-- <script src="{{ asset('js/merp-loader.js') }}"></script> --}}
 
     @yield('scripts')
 </body>

@@ -8,7 +8,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('hr_candidates', function (Blueprint $table) {
+        // Skip if already exists (created by create_core_platform_tables)
+        if (!Schema::hasTable('hr_candidates')) {
+            Schema::create('hr_candidates', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->uuid('tenant_id');
             $table->string('first_name');
@@ -30,7 +32,8 @@ return new class extends Migration
             $table->foreign('tenant_id')->references('id')->on('tenants')->onDelete('cascade');
             $table->foreign('position_applied_id')->references('id')->on('hr_positions');
             $table->index(['tenant_id', 'status']);
-        });
+            });
+        }
     }
 
     public function down(): void

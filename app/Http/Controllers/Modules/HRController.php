@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\HR\PayrollCalculatorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 
 class HRController extends Controller
 {
@@ -15,8 +16,9 @@ class HRController extends Controller
 
     public function __construct(PayrollCalculatorService $payrollService)
     {
-        $this->middleware(['auth', 'App\Http\Middleware\TenantMiddleware']);
-        $this->middleware('App\Http\Middleware\CheckSubscription:hr');
+        // حسب المواصفات MERP.1.2026.md: TenantContext → Auth → TenantMiddleware → CheckModuleEnabled → RBAC
+        $this->middleware(['tenant.context', 'auth', 'tenant']);
+        $this->middleware('module.enabled:hr');
         $this->payrollService = $payrollService;
     }
 
@@ -114,79 +116,360 @@ class HRController extends Controller
      */
     public function index()
     {
-        $tenant = app('tenant');
-        $user = auth()->user();
-        
-        // التحقق من صلاحية الوصول - مدير الموارد البشرية له صلاحية كاملة
-        if (!$this->isHRManager()) {
-            abort(403, app()->getLocale() === 'ar' 
-                ? 'الوصول مخصص لمدير الموارد البشرية فقط. الموظفون يرجى استخدام التطبيق الجوال.' 
-                : 'Access restricted to HR managers only. Employees please use the mobile app.');
-        }
-
-        $stats = [
-            'total_employees' => Employee::where('tenant_id', $tenant->id)->active()->count(),
-            'total_departments' => Department::where('tenant_id', $tenant->id)->active()->count(),
-            'total_positions' => Position::where('tenant_id', $tenant->id)->active()->count(),
-            'active_contracts' => EmploymentContract::where('tenant_id', $tenant->id)->active()->count(),
-            'pending_leaves' => Leave::where('tenant_id', $tenant->id)->pending()->count(),
-        ];
-
-        // Get recent positions
-        $recent_positions = Position::where('tenant_id', $tenant->id)
-            ->with('department')
-            ->active()
-            ->latest()
-            ->take(5)
-            ->get();
-
-        // Get current user's employee record and today's attendance
-        $employee = Employee::where('tenant_id', $tenant->id)
-            ->where('user_id', auth()->id())
-            ->first();
-        
-        $todayAttendance = null;
-        $hasLeaveToday = false;
-        
-        if ($employee) {
-            $todayAttendance = Attendance::where('tenant_id', $tenant->id)
-                ->where('employee_id', $employee->id)
-                ->whereDate('date', today())
-                ->first();
+        try {
+            $tenant = app('tenant');
+            $user = auth()->user();
             
-            // Check if employee has approved leave today
-            $hasLeaveToday = Leave::where('tenant_id', $tenant->id)
-                ->where('employee_id', $employee->id)
-                ->where('status', 'approved')
-                ->whereDate('start_date', '<=', today())
-                ->whereDate('end_date', '>=', today())
-                ->exists();
+            if (!$tenant) {
+                return redirect()->route('launcher')
+                    ->with('error', app()->getLocale() === 'ar' 
+                        ? 'حدث خطأ في تحميل البيانات. يرجى المحاولة مرة أخرى.' 
+                        : 'Error loading data. Please try again.');
+            }
+            
+            // التحقق من صلاحية الوصول - مدير الموارد البشرية له صلاحية كاملة
+            if (!$this->isHRManager()) {
+                abort(403, app()->getLocale() === 'ar' 
+                    ? 'الوصول مخصص لمدير الموارد البشرية فقط. الموظفون يرجى استخدام التطبيق الجوال.' 
+                    : 'Access restricted to HR managers only. Employees please use the mobile app.');
+            }
+
+            // إحصائيات مع معالجة الأخطاء
+            $stats = [
+                'total_employees' => 0,
+                'total_departments' => 0,
+                'total_positions' => 0,
+                'active_contracts' => 0,
+                'pending_leaves' => 0,
+            ];
+
+            try {
+                $stats['total_employees'] = Employee::where('tenant_id', $tenant->id)->active()->count();
+            } catch (\Exception $e) {
+                \Log::warning('Error counting employees: ' . $e->getMessage());
+            }
+
+            try {
+                $stats['total_departments'] = Department::where('tenant_id', $tenant->id)->active()->count();
+            } catch (\Exception $e) {
+                \Log::warning('Error counting departments: ' . $e->getMessage());
+            }
+
+            try {
+                $stats['total_positions'] = Position::where('tenant_id', $tenant->id)->active()->count();
+            } catch (\Exception $e) {
+                \Log::warning('Error counting positions: ' . $e->getMessage());
+            }
+
+            try {
+                $stats['active_contracts'] = EmploymentContract::where('tenant_id', $tenant->id)->active()->count();
+            } catch (\Exception $e) {
+                \Log::warning('Error counting contracts: ' . $e->getMessage());
+            }
+
+            try {
+                $stats['pending_leaves'] = Leave::where('tenant_id', $tenant->id)->pending()->count();
+            } catch (\Exception $e) {
+                \Log::warning('Error counting leaves: ' . $e->getMessage());
+            }
+
+            // Get recent positions
+            $recent_positions = collect();
+            try {
+                $recent_positions = Position::where('tenant_id', $tenant->id)
+                    ->with('department')
+                    ->active()
+                    ->latest()
+                    ->take(5)
+                    ->get();
+            } catch (\Exception $e) {
+                \Log::warning('Error loading recent positions: ' . $e->getMessage());
+            }
+
+            // Get current user's employee record and today's attendance
+            $employee = null;
+            $todayAttendance = null;
+            $hasLeaveToday = false;
+            
+            try {
+                $employee = Employee::where('tenant_id', $tenant->id)
+                    ->where('user_id', auth()->id())
+                    ->first();
+                
+                if ($employee) {
+                    try {
+                        $todayAttendance = Attendance::where('tenant_id', $tenant->id)
+                            ->where('employee_id', $employee->id)
+                            ->whereDate('date', today())
+                            ->first();
+                    } catch (\Exception $e) {
+                        \Log::warning('Error loading today attendance: ' . $e->getMessage());
+                    }
+                    
+                    try {
+                        $hasLeaveToday = Leave::where('tenant_id', $tenant->id)
+                            ->where('employee_id', $employee->id)
+                            ->whereIn('status', ['approved', 'موافق'])
+                            ->whereDate('start_date', '<=', today())
+                            ->whereDate('end_date', '>=', today())
+                            ->exists();
+                    } catch (\Exception $e) {
+                        \Log::warning('Error checking leave today: ' . $e->getMessage());
+                    }
+                }
+            } catch (\Exception $e) {
+                \Log::warning('Error loading employee: ' . $e->getMessage());
+            }
+
+            // Expiring contracts
+            $expiringContracts = collect();
+            try {
+                $expiringContracts = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['active', 'نشط', 'Active'])
+                    ->whereBetween('end_date', [today()->toDateString(), today()->addDays(60)->toDateString()])
+                    ->with('employee')
+                    ->orderBy('end_date')
+                    ->limit(5)
+                    ->get();
+            } catch (\Exception $e) {
+                \Log::warning('Error loading expiring contracts: ' . $e->getMessage());
+            }
+
+            // Pending requests
+            $pendingRequests = collect();
+            try {
+                $pendingRequests = Leave::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['pending', 'قيد_المراجعة'])
+                    ->with('employee')
+                    ->latest()
+                    ->limit(5)
+                    ->get();
+            } catch (\Exception $e) {
+                \Log::warning('Error loading pending requests: ' . $e->getMessage());
+            }
+
+            // Recent attendance
+            $recentAttendance = collect();
+            try {
+                $recentAttendance = Attendance::where('tenant_id', $tenant->id)
+                    ->where('date', '>=', today()->subDays(30))
+                    ->with('employee')
+                    ->get();
+            } catch (\Exception $e) {
+                \Log::warning('Error loading recent attendance: ' . $e->getMessage());
+            }
+
+            // Contract statistics
+            $contractStats = [
+                'active' => 0,
+                'expired' => 0,
+                'pending' => 0,
+                'replaced' => 0,
+                'suspended' => 0,
+                'draft' => 0,
+            ];
+            try {
+                $contractStats['active'] = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['active', 'نشط', 'Active'])
+                    ->where(function($q) {
+                        $q->whereNull('end_date')
+                          ->orWhere('end_date', '>=', today());
+                    })
+                    ->count();
+                $contractStats['expired'] = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->where(function($q) {
+                        $q->whereIn('status', ['expired', 'منتهي', 'Expired'])
+                          ->orWhere(function($q2) {
+                              $q2->whereIn('status', ['active', 'نشط', 'Active'])
+                                 ->whereNotNull('end_date')
+                                 ->where('end_date', '<', today());
+                          });
+                    })
+                    ->count();
+                $contractStats['pending'] = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['pending', 'قيد_المراجعة', 'Pending'])
+                    ->count();
+                $contractStats['replaced'] = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['replaced', 'مستبدل', 'Replaced'])
+                    ->count();
+                $contractStats['suspended'] = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['suspended', 'موقوف', 'Suspended'])
+                    ->count();
+                $contractStats['draft'] = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['draft', 'مسودة', 'Draft'])
+                    ->count();
+            } catch (\Exception $e) {
+                \Log::warning('Error loading contract stats: ' . $e->getMessage());
+            }
+
+            // Payroll summary (last 30 days)
+            $payrollSummary = [
+                'total_paid' => 0,
+                'total_deductions' => 0,
+                'net_salary' => 0,
+            ];
+            try {
+                $last30Days = Payroll::where('tenant_id', $tenant->id)
+                    ->where('payment_date', '>=', today()->subDays(30))
+                    ->whereIn('status', ['paid', 'مدفوع', 'Paid']);
+                
+                $payrollSummary['total_paid'] = $last30Days->sum('gross_salary') ?? 0;
+                $payrollSummary['total_deductions'] = $last30Days->sum('total_deductions') ?? 0;
+                $payrollSummary['net_salary'] = $last30Days->sum('net_salary') ?? 0;
+            } catch (\Exception $e) {
+                \Log::warning('Error loading payroll summary: ' . $e->getMessage());
+            }
+
+            // Expiring residencies (Muqeem)
+            $expiringResidencies = collect();
+            try {
+                $expiringResidencies = Muqeem::where('tenant_id', $tenant->id)
+                    ->whereNotNull('iqama_expiry_date')
+                    ->where('iqama_expiry_date', '>=', today()->toDateString())
+                    ->where('iqama_expiry_date', '<=', today()->addDays(60)->toDateString())
+                    ->with('employee')
+                    ->orderBy('iqama_expiry_date')
+                    ->limit(3)
+                    ->get();
+            } catch (\Exception $e) {
+                \Log::warning('Error loading expiring residencies: ' . $e->getMessage());
+            }
+
+            // Attendance statistics (last 30 days)
+            $attendanceStats = [
+                'present' => 0,
+                'absent' => 0,
+                'leave' => 0,
+                'holiday' => 0,
+                'total_hours' => 0,
+                'total_working_hours' => 0,
+            ];
+            try {
+                $last30DaysAttendance = Attendance::where('tenant_id', $tenant->id)
+                    ->where('date', '>=', today()->subDays(30))
+                    ->where('date', '<=', today());
+                
+                $attendanceStats['present'] = $last30DaysAttendance->whereIn('status', ['present', 'حاضر', 'Present'])->count();
+                $attendanceStats['absent'] = $last30DaysAttendance->whereIn('status', ['absent', 'غائب', 'Absent'])->count();
+                $attendanceStats['leave'] = $last30DaysAttendance->whereIn('status', ['leave', 'إجازة', 'Leave'])->count();
+                $attendanceStats['holiday'] = $last30DaysAttendance->whereIn('status', ['holiday', 'عطلة', 'Holiday'])->count();
+                
+                // Calculate total working hours
+                $attendanceStats['total_hours'] = $last30DaysAttendance->sum('working_hours') ?? 0;
+                $attendanceStats['total_working_hours'] = ($attendanceStats['present'] * 8 * 60); // Assuming 8 hours per day
+            } catch (\Exception $e) {
+                \Log::warning('Error loading attendance stats: ' . $e->getMessage());
+            }
+
+            // Violations (last 30 days)
+            $violations = [
+                'total_late_minutes' => 0,
+                'late_days' => 0,
+                'total_early_leave_minutes' => 0,
+                'early_leave_days' => 0,
+            ];
+            try {
+                $last30DaysViolations = Attendance::where('tenant_id', $tenant->id)
+                    ->where('date', '>=', today()->subDays(30))
+                    ->where('date', '<=', today());
+                
+                $violations['total_late_minutes'] = $last30DaysViolations->sum('late_minutes') ?? 0;
+                $violations['late_days'] = $last30DaysViolations->where('late_minutes', '>', 0)->distinct('date')->count();
+                $violations['total_early_leave_minutes'] = $last30DaysViolations->sum('early_leave_minutes') ?? 0;
+                $violations['early_leave_days'] = $last30DaysViolations->where('early_leave_minutes', '>', 0)->distinct('date')->count();
+            } catch (\Exception $e) {
+                \Log::warning('Error loading violations: ' . $e->getMessage());
+            }
+
+            // Leave balance (for current employee)
+            $leaveBalance = [
+                'annual' => ['used' => 0, 'total' => 30, 'percentage' => 0],
+                'sick' => ['used' => 0, 'total' => 10, 'percentage' => 0],
+                'emergency' => ['used' => 0, 'total' => 5, 'percentage' => 0],
+                'unpaid' => ['used' => 0, 'total' => 5, 'percentage' => 0],
+            ];
+            if ($employee) {
+                try {
+                    $currentYear = now()->year;
+                    $annualLeaves = Leave::where('tenant_id', $tenant->id)
+                        ->where('employee_id', $employee->id)
+                        ->whereIn('leave_type', ['annual', 'سنوية'])
+                        ->whereYear('start_date', $currentYear)
+                        ->whereIn('status', ['approved', 'موافق'])
+                        ->sum('days_count');
+                    $leaveBalance['annual']['used'] = $annualLeaves ?? 0;
+                    $leaveBalance['annual']['percentage'] = $leaveBalance['annual']['total'] > 0 
+                        ? round(($leaveBalance['annual']['used'] / $leaveBalance['annual']['total']) * 100) 
+                        : 0;
+
+                    $sickLeaves = Leave::where('tenant_id', $tenant->id)
+                        ->where('employee_id', $employee->id)
+                        ->whereIn('leave_type', ['sick', 'مرضية'])
+                        ->whereYear('start_date', $currentYear)
+                        ->whereIn('status', ['approved', 'موافق'])
+                        ->sum('days_count');
+                    $leaveBalance['sick']['used'] = $sickLeaves ?? 0;
+                    $leaveBalance['sick']['percentage'] = $leaveBalance['sick']['total'] > 0 
+                        ? round(($leaveBalance['sick']['used'] / $leaveBalance['sick']['total']) * 100) 
+                        : 0;
+
+                    $emergencyLeaves = Leave::where('tenant_id', $tenant->id)
+                        ->where('employee_id', $employee->id)
+                        ->whereIn('leave_type', ['emergency', 'طارئة'])
+                        ->whereYear('start_date', $currentYear)
+                        ->whereIn('status', ['approved', 'موافق'])
+                        ->sum('days_count');
+                    $leaveBalance['emergency']['used'] = $emergencyLeaves ?? 0;
+                    $leaveBalance['emergency']['percentage'] = $leaveBalance['emergency']['total'] > 0 
+                        ? round(($leaveBalance['emergency']['used'] / $leaveBalance['emergency']['total']) * 100) 
+                        : 0;
+
+                    $unpaidLeaves = Leave::where('tenant_id', $tenant->id)
+                        ->where('employee_id', $employee->id)
+                        ->whereIn('leave_type', ['unpaid', 'بدون_راتب'])
+                        ->whereYear('start_date', $currentYear)
+                        ->whereIn('status', ['approved', 'موافق'])
+                        ->sum('days_count');
+                    $leaveBalance['unpaid']['used'] = $unpaidLeaves ?? 0;
+                    $leaveBalance['unpaid']['percentage'] = $leaveBalance['unpaid']['total'] > 0 
+                        ? round(($leaveBalance['unpaid']['used'] / $leaveBalance['unpaid']['total']) * 100) 
+                        : 0;
+                } catch (\Exception $e) {
+                    \Log::warning('Error loading leave balance: ' . $e->getMessage());
+                }
+            }
+
+            return view('modules.hr.dashboard', compact(
+                'tenant', 'user', 'stats', 'recent_positions', 'expiringContracts', 'pendingRequests', 
+                'recentAttendance', 'employee', 'todayAttendance', 'hasLeaveToday',
+                'contractStats', 'payrollSummary', 'expiringResidencies', 'attendanceStats', 
+                'violations', 'leaveBalance'
+            ));
+            
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Log::error('Database error in HR index: ' . $e->getMessage(), [
+                'tenant_id' => app('tenant')?->id,
+                'user_id' => auth()->id(),
+                'trace' => $e->getTraceAsString()
+            ]);
+            
+            return redirect()->route('launcher')
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى أو التواصل مع الدعم الفني.' 
+                    : 'Database error occurred. Please try again or contact support.');
+                    
+        } catch (\Exception $e) {
+            \Log::error('Error in HR index: ' . $e->getMessage(), [
+                'tenant_id' => app('tenant')?->id,
+                'user_id' => auth()->id(),
+                'trace' => $e->getTraceAsString()
+            ]);
+            
+            return redirect()->route('launcher')
+                ->with('error', app()->getLocale() === 'ar' 
+                    ? 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.' 
+                    : 'An unexpected error occurred. Please try again.');
         }
-
-        // Expiring contracts
-        $expiringContracts = EmploymentContract::where('tenant_id', $tenant->id)
-            ->where('status', 'active')
-            ->whereBetween('end_date', [today(), today()->addDays(60)])
-            ->with('employee')
-            ->orderBy('end_date')
-            ->limit(5)
-            ->get();
-
-        // Pending requests
-        $pendingRequests = Leave::where('tenant_id', $tenant->id)
-            ->where('status', 'pending')
-            ->with('employee')
-            ->latest()
-            ->limit(5)
-            ->get();
-
-        // Recent attendance
-        $recentAttendance = Attendance::where('tenant_id', $tenant->id)
-            ->where('date', '>=', today()->subDays(30))
-            ->with('employee')
-            ->get();
-
-        return view('modules.hr.dashboard', compact('tenant', 'user', 'stats', 'recent_positions', 'expiringContracts', 'pendingRequests', 'recentAttendance', 'employee', 'todayAttendance', 'hasLeaveToday'));
     }
 
     /**
@@ -857,74 +1140,173 @@ class HRController extends Controller
      */
     public function dashboard()
     {
-        $tenant = app('tenant');
-        $user = auth()->user();
+        try {
+            $tenant = app('tenant');
+            $user = auth()->user();
 
-        $stats = [
-            'total_employees' => Employee::where('tenant_id', $tenant->id)->active()->count(),
-            'present_today' => Attendance::where('tenant_id', $tenant->id)->where('date', today())->count(),
-            'on_leave' => Leave::where('tenant_id', $tenant->id)->where('status', 'approved')->whereBetween('start_date', [today(), today()->addDays(30)])->count(),
-            'pending_requests' => Leave::where('tenant_id', $tenant->id)->where('status', 'pending')->count(),
-            'total_departments' => Department::where('tenant_id', $tenant->id)->active()->count(),
-            'total_positions' => Position::where('tenant_id', $tenant->id)->active()->count(),
-            'pending_leaves' => Leave::where('tenant_id', $tenant->id)->pending()->count(),
-        ];
+            // Initialize stats with default values
+            $stats = [
+                'total_employees' => 0,
+                'present_today' => 0,
+                'on_leave' => 0,
+                'pending_requests' => 0,
+                'total_departments' => 0,
+                'total_positions' => 0,
+                'pending_leaves' => 0,
+            ];
 
-        // Get recent positions
-        $recent_positions = Position::where('tenant_id', $tenant->id)
-            ->with('department')
-            ->active()
-            ->latest()
-            ->take(5)
-            ->get();
+            try {
+                $stats['total_employees'] = Employee::where('tenant_id', $tenant->id)->active()->count();
+            } catch (\Exception $e) {
+                Log::error('Error counting employees: ' . $e->getMessage());
+            }
 
-        // Expiring contracts
-        $expiringContracts = EmploymentContract::where('tenant_id', $tenant->id)
-            ->where('status', 'active')
-            ->whereBetween('end_date', [today(), today()->addDays(60)])
-            ->with('employee')
-            ->orderBy('end_date')
-            ->limit(5)
-            ->get();
+            try {
+                $stats['present_today'] = Attendance::where('tenant_id', $tenant->id)
+                    ->whereDate('date', today()->toDateString())
+                    ->count();
+            } catch (\Exception $e) {
+                Log::error('Error counting attendance: ' . $e->getMessage());
+            }
 
-        // Pending requests
-        $pendingRequests = Leave::where('tenant_id', $tenant->id)
-            ->where('status', 'pending')
-            ->with('employee')
-            ->latest()
-            ->limit(5)
-            ->get();
+            try {
+                // Support both English and Arabic status values
+                $stats['on_leave'] = Leave::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['approved', 'موافق'])
+                    ->whereBetween('start_date', [today(), today()->addDays(30)])
+                    ->count();
+            } catch (\Exception $e) {
+                Log::error('Error counting on leave: ' . $e->getMessage());
+            }
 
-        // Recent attendance
-        $recentAttendance = Attendance::where('tenant_id', $tenant->id)
-            ->where('date', '>=', today()->subDays(30))
-            ->with('employee')
-            ->get();
+            try {
+                // Support both English and Arabic status values
+                $stats['pending_requests'] = Leave::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['pending', 'قيد_المراجعة'])
+                    ->count();
+            } catch (\Exception $e) {
+                Log::error('Error counting pending requests: ' . $e->getMessage());
+            }
 
-        // Get current user's employee record and today's attendance
-        $employee = Employee::where('tenant_id', $tenant->id)
-            ->where('user_id', auth()->id())
-            ->first();
-        
-        $todayAttendance = null;
-        $hasLeaveToday = false;
-        
-        if ($employee) {
-            $todayAttendance = Attendance::where('tenant_id', $tenant->id)
-                ->where('employee_id', $employee->id)
-                ->whereDate('date', today())
-                ->first();
+            try {
+                $stats['total_departments'] = Department::where('tenant_id', $tenant->id)->active()->count();
+            } catch (\Exception $e) {
+                Log::error('Error counting departments: ' . $e->getMessage());
+            }
+
+            try {
+                $stats['total_positions'] = Position::where('tenant_id', $tenant->id)->active()->count();
+            } catch (\Exception $e) {
+                Log::error('Error counting positions: ' . $e->getMessage());
+            }
+
+            try {
+                $stats['pending_leaves'] = Leave::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['pending', 'قيد_المراجعة'])
+                    ->count();
+            } catch (\Exception $e) {
+                Log::error('Error counting pending leaves: ' . $e->getMessage());
+            }
+
+            // Get recent positions
+            $recent_positions = collect([]);
+            try {
+                $recent_positions = Position::where('tenant_id', $tenant->id)
+                    ->with('department')
+                    ->active()
+                    ->latest()
+                    ->take(5)
+                    ->get();
+            } catch (\Exception $e) {
+                Log::error('Error fetching recent positions: ' . $e->getMessage());
+            }
+
+            // Expiring contracts
+            $expiringContracts = collect([]);
+            try {
+                $expiringContracts = EmploymentContract::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['active', 'نشط', 'Active'])
+                    ->whereBetween('end_date', [today()->toDateString(), today()->addDays(60)->toDateString()])
+                    ->with('employee')
+                    ->orderBy('end_date')
+                    ->limit(5)
+                    ->get();
+            } catch (\Exception $e) {
+                Log::error('Error fetching expiring contracts: ' . $e->getMessage());
+            }
+
+            // Pending requests
+            $pendingRequests = collect([]);
+            try {
+                $pendingRequests = Leave::where('tenant_id', $tenant->id)
+                    ->whereIn('status', ['pending', 'قيد_المراجعة'])
+                    ->with('employee')
+                    ->latest()
+                    ->limit(5)
+                    ->get();
+            } catch (\Exception $e) {
+                Log::error('Error fetching pending requests: ' . $e->getMessage());
+            }
+
+            // Recent attendance
+            $recentAttendance = collect([]);
+            try {
+                $recentAttendance = Attendance::where('tenant_id', $tenant->id)
+                    ->where('date', '>=', today()->subDays(30))
+                    ->with('employee')
+                    ->get();
+            } catch (\Exception $e) {
+                Log::error('Error fetching recent attendance: ' . $e->getMessage());
+            }
+
+            // Get current user's employee record and today's attendance
+            $employee = null;
+            $todayAttendance = null;
+            $hasLeaveToday = false;
             
-            // Check if employee has approved leave today
-            $hasLeaveToday = Leave::where('tenant_id', $tenant->id)
-                ->where('employee_id', $employee->id)
-                ->where('status', 'approved')
-                ->whereDate('start_date', '<=', today())
-                ->whereDate('end_date', '>=', today())
-                ->exists();
-        }
+            try {
+                $employee = Employee::where('tenant_id', $tenant->id)
+                    ->where('user_id', auth()->id())
+                    ->first();
+                
+                if ($employee) {
+                    try {
+                        $todayAttendance = Attendance::where('tenant_id', $tenant->id)
+                            ->where('employee_id', $employee->id)
+                            ->whereDate('date', today())
+                            ->first();
+                    } catch (\Exception $e) {
+                        Log::error('Error fetching today attendance: ' . $e->getMessage());
+                    }
+                    
+                    // Check if employee has approved leave today
+                    try {
+                        $hasLeaveToday = Leave::where('tenant_id', $tenant->id)
+                            ->where('employee_id', $employee->id)
+                            ->whereIn('status', ['approved', 'موافق'])
+                            ->whereDate('start_date', '<=', today())
+                            ->whereDate('end_date', '>=', today())
+                            ->exists();
+                    } catch (\Exception $e) {
+                        Log::error('Error checking leave today: ' . $e->getMessage());
+                    }
+                }
+            } catch (\Exception $e) {
+                Log::error('Error fetching employee: ' . $e->getMessage());
+            }
 
-        return view('modules.hr.dashboard', compact('tenant', 'user', 'stats', 'recent_positions', 'expiringContracts', 'pendingRequests', 'recentAttendance', 'employee', 'todayAttendance', 'hasLeaveToday'));
+            return view('modules.hr.dashboard', compact('tenant', 'user', 'stats', 'recent_positions', 'expiringContracts', 'pendingRequests', 'recentAttendance', 'employee', 'todayAttendance', 'hasLeaveToday'));
+        } catch (\Exception $e) {
+            Log::error('HR Dashboard Error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine()
+            ]);
+            
+            return redirect()->back()->with('error', app()->getLocale() === 'ar' 
+                ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى.' 
+                : 'A database error occurred. Please try again.');
+        }
     }
     
     /**
@@ -977,16 +1359,18 @@ class HRController extends Controller
                 }
                 
                 if (!$defaultDepartment) {
-                    // Create default department
-                    $defaultDepartment = Department::create([
-                        'tenant_id' => $tenant->id,
-                        'name' => app()->getLocale() === 'ar' ? 'الإدارة' : 'Management',
-                        'code' => 'MGT',
-                        'is_active' => true,
-                    ]);
+                    $defaultDepartment = Department::firstOrCreate(
+                        [
+                            'tenant_id' => $tenant->id,
+                            'code' => 'MGT',
+                        ],
+                        [
+                            'name' => app()->getLocale() === 'ar' ? 'الإدارة' : 'Management',
+                            'is_active' => true,
+                        ]
+                    );
                 }
                 
-                // Get or create default position
                 $defaultPosition = Position::where('tenant_id', $tenant->id)
                     ->where('department_id', $defaultDepartment->id)
                     ->where(function($q) {
@@ -1006,14 +1390,17 @@ class HRController extends Controller
                 }
                 
                 if (!$defaultPosition) {
-                    // Create default position
-                    $defaultPosition = Position::create([
-                        'tenant_id' => $tenant->id,
-                        'department_id' => $defaultDepartment->id,
-                        'title' => app()->getLocale() === 'ar' ? 'مدير' : 'Manager',
-                        'code' => 'MGR',
-                        'is_active' => true,
-                    ]);
+                    $defaultPosition = Position::firstOrCreate(
+                        [
+                            'tenant_id' => $tenant->id,
+                            'code' => 'MGR',
+                        ],
+                        [
+                            'department_id' => $defaultDepartment->id,
+                            'title' => app()->getLocale() === 'ar' ? 'مدير' : 'Manager',
+                            'is_active' => true,
+                        ]
+                    );
                 }
                 
                 // Split user name into first and last name
@@ -1100,16 +1487,16 @@ class HRController extends Controller
                 ], 400);
             }
             
-            // Get or create today's attendance record
+            // Get or create today's attendance record (defaults avoid null in model saving callback)
             $todayAttendance = Attendance::firstOrCreate(
                 [
                     'tenant_id' => $tenant->id,
                     'employee_id' => $employee->id,
-                    'date' => today(),
+                    'date' => today()->format('Y-m-d'),
                 ],
                 [
-                    'scheduled_in' => '09:00:00', // Default, can be from employee schedule
-                    'scheduled_out' => '17:00:00', // Default, can be from employee schedule
+                    'scheduled_in' => '09:00:00',
+                    'scheduled_out' => '17:00:00',
                     'status' => 'present',
                 ]
             );
@@ -1174,39 +1561,63 @@ class HRController extends Controller
             ]);
             
         } catch (\Illuminate\Database\QueryException $e) {
-            \Log::error('Database error checking attendance: ' . $e->getMessage(), [
+            $sqlState = $e->getCode();
+            $message = $e->getMessage();
+            \Log::error('Database error checking attendance', [
                 'user_id' => auth()->id(),
                 'tenant_id' => app('tenant')?->id,
-                'trace' => $e->getTraceAsString()
+                'message' => $message,
+                'sql_state' => $sqlState,
+                'trace' => $e->getTraceAsString(),
             ]);
             
-            // Check for specific database errors
-            if (str_contains($e->getMessage(), 'Duplicate entry')) {
+            if (str_contains($message, 'Duplicate entry')) {
                 return response()->json([
                     'success' => false,
-                    'message' => app()->getLocale() === 'ar' 
-                        ? 'يوجد سجل موظف موجود بالفعل. يرجى تحديث الصفحة والمحاولة مرة أخرى.' 
-                        : 'Employee record already exists. Please refresh the page and try again.'
+                    'message' => app()->getLocale() === 'ar'
+                        ? 'سجل الحضور لهذا اليوم موجود مسبقاً. يرجى تحديث الصفحة.'
+                        : 'Attendance for today already exists. Please refresh the page.',
                 ], 409);
             }
+            if (isset($employee) && str_contains($message, 'hr_attendance') && str_contains($message, 'Duplicate')) {
+                $todayAttendance = Attendance::where('tenant_id', app('tenant')->id)
+                    ->where('employee_id', $employee->id)
+                    ->whereDate('date', today())
+                    ->first();
+                if ($todayAttendance) {
+                    return response()->json([
+                        'success' => true,
+                        'action' => $todayAttendance->check_out ? 'check_out' : 'check_in',
+                        'message' => app()->getLocale() === 'ar' ? 'تم تسجيل الحضور مسبقاً.' : 'Already recorded.',
+                        'attendance' => [
+                            'check_in' => $todayAttendance->check_in,
+                            'check_out' => $todayAttendance->check_out,
+                            'status' => $todayAttendance->status,
+                            'late_minutes' => $todayAttendance->late_minutes,
+                            'working_hours' => $todayAttendance->working_hours,
+                        ],
+                    ]);
+                }
+            }
             
-            return response()->json([
-                'success' => false,
-                'message' => app()->getLocale() === 'ar' 
-                    ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى.' 
-                    : 'Database error occurred. Please try again.'
-            ], 500);
+            $userMessage = app()->getLocale() === 'ar'
+                ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى.'
+                : 'Database error occurred. Please try again.';
+            if (config('app.debug')) {
+                $userMessage .= ' ' . (app()->getLocale() === 'ar' ? 'التفاصيل في storage/logs/laravel.log' : 'Details in storage/logs/laravel.log');
+            }
+            return response()->json(['success' => false, 'message' => $userMessage], 500);
         } catch (\Exception $e) {
             \Log::error('Error checking attendance: ' . $e->getMessage(), [
                 'user_id' => auth()->id(),
                 'tenant_id' => app('tenant')?->id,
-                'trace' => $e->getTraceAsString()
+                'trace' => $e->getTraceAsString(),
             ]);
             return response()->json([
                 'success' => false,
-                'message' => app()->getLocale() === 'ar' 
-                    ? 'حدث خطأ أثناء تسجيل الحضور: ' . $e->getMessage() 
-                    : 'An error occurred while checking attendance: ' . $e->getMessage()
+                'message' => app()->getLocale() === 'ar'
+                    ? 'حدث خطأ أثناء تسجيل الحضور: ' . $e->getMessage()
+                    : 'An error occurred while checking attendance: ' . $e->getMessage(),
             ], 500);
         }
     }

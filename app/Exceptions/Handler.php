@@ -43,6 +43,9 @@ class Handler extends ExceptionHandler
 
         // معالجة أخطاء Model Not Found
         if ($exception instanceof \Illuminate\Database\Eloquent\ModelNotFoundException) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => app()->getLocale() === 'ar' ? 'السجل المطلوب غير موجود.' : 'Record not found.'], 404);
+            }
             return back()->with('error', app()->getLocale() === 'ar' 
                 ? 'السجل المطلوب غير موجود.' 
                 : 'The requested record was not found.');
@@ -70,15 +73,25 @@ class Handler extends ExceptionHandler
 
         // معالجة أخطاء قاعدة البيانات
         if ($exception instanceof \Illuminate\Database\QueryException) {
-            \Log::error('Database error: ' . $exception->getMessage());
-            return back()->withInput()
-                ->with('error', app()->getLocale() === 'ar' 
-                    ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى.' 
-                    : 'A database error occurred. Please try again.');
+            \Log::error('Database error: ' . $exception->getMessage(), ['trace' => $exception->getTraceAsString()]);
+            $msg = app()->getLocale() === 'ar' ? 'حدث خطأ في قاعدة البيانات. يرجى المحاولة مرة أخرى.' : 'A database error occurred. Please try again.';
+            if (config('app.debug')) {
+                $msg .= ' (' . $exception->getMessage() . ')';
+            }
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return back()->withInput()->with('error', $msg);
         }
 
         // معالجة أخطاء التحقق (Validation)
         if ($exception instanceof \Illuminate\Validation\ValidationException) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => collect($exception->errors())->flatten()->first() ?: (app()->getLocale() === 'ar' ? 'يرجى التحقق من البيانات المدخلة.' : 'Please check the entered data.'),
+                ], 422);
+            }
             return back()->withInput()
                 ->withErrors($exception->validator)
                 ->with('error', app()->getLocale() === 'ar' 

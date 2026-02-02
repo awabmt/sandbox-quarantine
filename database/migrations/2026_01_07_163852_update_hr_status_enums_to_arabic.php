@@ -41,7 +41,12 @@ return new class extends Migration
         
         // hr_job_offers
         DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN status ENUM('draft', 'sent', 'accepted', 'rejected', 'expired', 'مسودة', 'مرسل', 'مقبول', 'مرفوض', 'منتهي') DEFAULT 'draft'");
-        DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN contract_type ENUM('permanent', 'temporary', 'contract', 'part_time', 'دائم', 'مؤقت', 'عقد', 'جزئي')");
+        
+        // Check if contract_type column exists before modifying
+        $columns = DB::select("SHOW COLUMNS FROM hr_job_offers LIKE 'contract_type'");
+        if (!empty($columns)) {
+            DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN contract_type ENUM('permanent', 'temporary', 'contract', 'part_time', 'دائم', 'مؤقت', 'عقد', 'جزئي')");
+        }
         
         // hr_mudad
         DB::statement("ALTER TABLE hr_mudad MODIFY COLUMN status ENUM('pending', 'submitted', 'approved', 'rejected', 'transferred', 'قيد_المراجعة', 'مرسل', 'موافق', 'مرفوض', 'منقول') DEFAULT 'pending'");
@@ -241,17 +246,22 @@ return new class extends Migration
         DB::table('hr_job_offers')
             ->where('status', 'expired')->update(['status' => 'منتهي']);
         
-        DB::table('hr_job_offers')
-            ->where('contract_type', 'permanent')->update(['contract_type' => 'دائم']);
-        DB::table('hr_job_offers')
-            ->where('contract_type', 'temporary')->update(['contract_type' => 'مؤقت']);
-        DB::table('hr_job_offers')
-            ->where('contract_type', 'contract')->update(['contract_type' => 'عقد']);
-        DB::table('hr_job_offers')
-            ->where('contract_type', 'part_time')->update(['contract_type' => 'جزئي']);
+        // Check if contract_type column exists before updating
+        $columns = DB::select("SHOW COLUMNS FROM hr_job_offers LIKE 'contract_type'");
+        if (!empty($columns)) {
+            DB::table('hr_job_offers')
+                ->where('contract_type', 'permanent')->update(['contract_type' => 'دائم']);
+            DB::table('hr_job_offers')
+                ->where('contract_type', 'temporary')->update(['contract_type' => 'مؤقت']);
+            DB::table('hr_job_offers')
+                ->where('contract_type', 'contract')->update(['contract_type' => 'عقد']);
+            DB::table('hr_job_offers')
+                ->where('contract_type', 'part_time')->update(['contract_type' => 'جزئي']);
+            
+            DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN contract_type ENUM('دائم', 'مؤقت', 'عقد', 'جزئي', 'permanent', 'temporary', 'contract', 'part_time')");
+        }
         
         DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN status ENUM('مسودة', 'مرسل', 'مقبول', 'مرفوض', 'منتهي', 'draft', 'sent', 'accepted', 'rejected', 'expired') DEFAULT 'مسودة'");
-        DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN contract_type ENUM('دائم', 'مؤقت', 'عقد', 'جزئي', 'permanent', 'temporary', 'contract', 'part_time')");
         
         // ============================================
         // 8. hr_mudad - مدد
@@ -395,13 +405,18 @@ return new class extends Migration
         DB::table('hr_job_offers')->where('status', 'مرفوض')->update(['status' => 'rejected']);
         DB::table('hr_job_offers')->where('status', 'منتهي')->update(['status' => 'expired']);
         
-        DB::table('hr_job_offers')->where('contract_type', 'دائم')->update(['contract_type' => 'permanent']);
-        DB::table('hr_job_offers')->where('contract_type', 'مؤقت')->update(['contract_type' => 'temporary']);
-        DB::table('hr_job_offers')->where('contract_type', 'عقد')->update(['contract_type' => 'contract']);
-        DB::table('hr_job_offers')->where('contract_type', 'جزئي')->update(['contract_type' => 'part_time']);
+        // Check if contract_type column exists before updating
+        $columns = DB::select("SHOW COLUMNS FROM hr_job_offers LIKE 'contract_type'");
+        if (!empty($columns)) {
+            DB::table('hr_job_offers')->where('contract_type', 'دائم')->update(['contract_type' => 'permanent']);
+            DB::table('hr_job_offers')->where('contract_type', 'مؤقت')->update(['contract_type' => 'temporary']);
+            DB::table('hr_job_offers')->where('contract_type', 'عقد')->update(['contract_type' => 'contract']);
+            DB::table('hr_job_offers')->where('contract_type', 'جزئي')->update(['contract_type' => 'part_time']);
+            
+            DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN contract_type ENUM('permanent', 'temporary', 'contract', 'part_time')");
+        }
         
         DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN status ENUM('draft', 'sent', 'accepted', 'rejected', 'expired') DEFAULT 'draft'");
-        DB::statement("ALTER TABLE hr_job_offers MODIFY COLUMN contract_type ENUM('permanent', 'temporary', 'contract', 'part_time')");
         
         // hr_mudad
         DB::table('hr_mudad')->where('status', 'قيد_المراجعة')->update(['status' => 'pending']);
