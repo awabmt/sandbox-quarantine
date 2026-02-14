@@ -4,9 +4,9 @@
 
 @section('content')
 <div class="container-fluid py-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: #1e3a5f; font-weight: 800;">
-            <i class="bi bi-building me-2"></i>
+    <div class="page-header-merp">
+        <h2 class="page-title-merp">
+            <i class="bi bi-building {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
             {{ app()->getLocale() === 'ar' ? 'قائمة الإدارات' : 'Departments List' }}
         </h2>
         <a href="{{ route('modules.hr.departments.create') }}" class="btn btn-merp">
@@ -30,13 +30,13 @@
                 <p class="text-muted small mb-3">{{ $dept->description ?? '' }}</p>
                 
                 <div class="d-flex gap-2">
-                    <button class="btn btn-merp-outline btn-sm flex-grow-1">
-                        <i class="bi bi-eye me-1"></i>
+                    <a href="{{ route('modules.hr.departments.show', $dept->id) }}" class="btn btn-merp-outline btn-sm flex-grow-1">
+                        <i class="bi bi-eye {{ app()->getLocale() === 'ar' ? 'ms-1' : 'me-1' }}"></i>
                         {{ app()->getLocale() === 'ar' ? 'عرض' : 'View' }}
-                    </button>
-                    <button class="btn btn-merp-outline btn-sm">
+                    </a>
+                    <a href="{{ route('modules.hr.departments.edit', $dept->id) }}" class="btn btn-merp-outline btn-sm" title="{{ app()->getLocale() === 'ar' ? 'تعديل' : 'Edit' }}">
                         <i class="bi bi-pencil"></i>
-                    </button>
+                    </a>
                 </div>
             </div>
         </div>

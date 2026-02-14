@@ -575,20 +575,7 @@
             transform: scale(1.02);
         }
 
-        /* Card Styles */
-        .card-merp-modern {
-            background: white;
-            border-radius: 16px;
-            padding: 25px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-            border: 1px solid rgba(30, 58, 95, 0.08);
-            transition: all 0.3s ease;
-        }
-
-        .card-merp-modern:hover {
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-            transform: translateY(-2px);
-        }
+        /* Card styles from merp-modern.css (platform identity) */
 
         .card-merp-gradient {
             background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%);
@@ -1191,7 +1178,7 @@
             </div>
 
             <!-- Page Content -->
-            <div class="accounting-content" style="padding: 30px;">
+            <div class="accounting-content" style="padding: 24px; background: #F5F5F5;">
                 @yield('content')
             </div>
         </main>

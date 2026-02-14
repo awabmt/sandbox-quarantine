@@ -87,7 +87,10 @@
                         <option value="">{{ app()->getLocale() === 'ar' ? 'اختر المنصب' : 'Select Position' }}</option>
                         @foreach($positions ?? [] as $position)
                         <option value="{{ $position->id }}" {{ old('position_id') == $position->id ? 'selected' : '' }}>
-                            {{ $position->name }}
+                            {{ $position->title ?? $position->name ?? $position->code ?? $position->id }}
+                            @if($position->department && $position->department->name)
+                                — {{ $position->department->name }}
+                            @endif
                         </option>
                         @endforeach
                     </select>

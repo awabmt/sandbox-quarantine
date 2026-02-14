@@ -49,6 +49,9 @@ Route::get('/mobile-app', [WebsiteController::class, 'mobileApp'])->name('mobile
 Route::get('/mobile-app-preview', function () {
     return view('website.mobile-app-preview');
 })->name('mobile-app-preview');
+Route::get('/faq', function () {
+    return view('website.faq');
+})->name('faq');
 Route::get('/locale/{locale}', [WebsiteController::class, 'switchLocale'])->name('locale.switch');
 
 // ===================================
@@ -88,7 +91,7 @@ Route::middleware(['tenant.context', 'auth', 'tenant'])->group(function () {
 
     // Launcher - صفحة اختيار البرامج
     Route::get('/launcher', [\App\Http\Controllers\LauncherController::class, 'index'])->name('launcher');
-    
+
     // لوحة التحكم الرئيسية
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     
@@ -258,16 +261,24 @@ Route::middleware(['tenant.context', 'auth', 'tenant'])->group(function () {
             Route::get('/departments', [\App\Http\Controllers\Modules\HRController::class, 'departments'])->name('departments');
             Route::get('/departments/create', [\App\Http\Controllers\Modules\HRController::class, 'departmentsCreate'])->name('departments.create');
             Route::post('/departments', [\App\Http\Controllers\Modules\HRController::class, 'departmentsStore'])->name('departments.store');
+            Route::get('/departments/{department}', [\App\Http\Controllers\Modules\HRController::class, 'departmentShow'])->name('departments.show');
+            Route::get('/departments/{department}/edit', [\App\Http\Controllers\Modules\HRController::class, 'departmentEdit'])->name('departments.edit');
+            Route::put('/departments/{department}', [\App\Http\Controllers\Modules\HRController::class, 'departmentUpdate'])->name('departments.update');
             
             // Positions
             Route::get('/positions', [\App\Http\Controllers\Modules\HRController::class, 'positions'])->name('positions');
             Route::get('/positions/create', [\App\Http\Controllers\Modules\HRController::class, 'positionsCreate'])->name('positions.create');
             Route::post('/positions', [\App\Http\Controllers\Modules\HRController::class, 'positionsStore'])->name('positions.store');
+            Route::get('/positions/{position}', [\App\Http\Controllers\Modules\HRController::class, 'positionShow'])->name('positions.show');
+            Route::get('/positions/{position}/edit', [\App\Http\Controllers\Modules\HRController::class, 'positionEdit'])->name('positions.edit');
+            Route::put('/positions/{position}', [\App\Http\Controllers\Modules\HRController::class, 'positionUpdate'])->name('positions.update');
             
             // Contracts
             Route::get('/contracts', [\App\Http\Controllers\Modules\HRController::class, 'contracts'])->name('contracts');
             Route::get('/contracts/create', [\App\Http\Controllers\Modules\HRController::class, 'contractsCreate'])->name('contracts.create');
             Route::post('/contracts', [\App\Http\Controllers\Modules\HRController::class, 'contractsStore'])->name('contracts.store');
+            Route::get('/contracts/{contract}', [\App\Http\Controllers\Modules\HRController::class, 'contractShow'])->name('contracts.show');
+            Route::get('/contracts/{contract}/download', [\App\Http\Controllers\Modules\HRController::class, 'contractDownload'])->name('contracts.download');
             
             // Attendance
             Route::get('/attendance', [\App\Http\Controllers\Modules\HRController::class, 'attendance'])->name('attendance');
@@ -328,11 +339,15 @@ Route::middleware(['tenant.context', 'auth', 'tenant'])->group(function () {
             
             // Requests & Reports
             Route::get('/requests', [\App\Http\Controllers\Modules\HRController::class, 'requests'])->name('requests');
+            Route::post('/requests/{id}/approve', [\App\Http\Controllers\Modules\HRController::class, 'hrRequestApprove'])->name('requests.approve');
+            Route::post('/requests/{id}/reject', [\App\Http\Controllers\Modules\HRController::class, 'hrRequestReject'])->name('requests.reject');
             Route::get('/reports', [\App\Http\Controllers\Modules\HRController::class, 'reports'])->name('reports');
             
             // Settings
             Route::get('/settings', [\App\Http\Controllers\Modules\HRController::class, 'settings'])->name('settings');
             Route::get('/settings/attendance', [\App\Http\Controllers\Modules\HRController::class, 'settingsAttendance'])->name('settings.attendance');
+            Route::post('/settings/attendance/site', [\App\Http\Controllers\Modules\HRController::class, 'settingsAttendanceSiteStore'])->name('settings.attendance.site.store');
+            Route::post('/settings/attendance/site/{id}/toggle', [\App\Http\Controllers\Modules\HRController::class, 'settingsAttendanceSiteToggle'])->name('settings.attendance.site.toggle');
             Route::get('/settings/leaves', [\App\Http\Controllers\Modules\HRController::class, 'settingsLeaves'])->name('settings.leaves');
             Route::get('/settings/payroll', [\App\Http\Controllers\Modules\HRController::class, 'settingsPayroll'])->name('settings.payroll');
             Route::get('/settings/gosi', [\App\Http\Controllers\Modules\HRController::class, 'settingsGosi'])->name('settings.gosi');

@@ -55,6 +55,7 @@ class ZatcaController extends Controller
             'address' => 'nullable|string|max:500',
             'city' => 'nullable|string|max:100',
             'invoice_type' => 'required|string|size:4|regex:/^\d{4}$/',
+            'portal_device_uuid' => 'nullable|uuid',
         ], [
             'vat_number.regex' => __('VAT number must be 15 digits and start and end with 3'),
         ]);

@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             PackageSeeder::class,
             ChartOfAccountsSeeder::class,
+            HrMobileDemoUserSeeder::class,
         ]);
     }
 }

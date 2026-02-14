@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 class UserManagementController extends Controller
@@ -49,7 +50,7 @@ class UserManagementController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
+            'email' => ['required', 'email', Rule::unique('users', 'email')->where('tenant_id', $tenant->id)],
             'phone' => 'nullable|string|max:20',
             'job_title' => 'nullable|string|max:100',
             'role' => 'required|in:admin,user',

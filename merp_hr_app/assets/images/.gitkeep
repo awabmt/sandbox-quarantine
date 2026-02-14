@@ -1,0 +1,2 @@
+# App icon: copy merp-logo.png from Laravel public/images/ here as app_icon.png (1024x1024 recommended).
+# Then run: dart run flutter_launcher_icons

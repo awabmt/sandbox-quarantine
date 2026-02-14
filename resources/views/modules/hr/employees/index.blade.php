@@ -5,9 +5,9 @@
 @section('content')
 <div class="container-fluid py-4">
     {{-- Page Header --}}
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: #1e3a5f; font-weight: 800;">
-            <i class="bi bi-people-fill me-2" style="color: #17a2b8;"></i>
+    <div class="page-header-merp">
+        <h2 class="page-title-merp">
+            <i class="bi bi-people-fill {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
             {{ app()->getLocale() === 'ar' ? 'قائمة الموظفين' : 'Employees List' }}
         </h2>
         <a href="{{ route('modules.hr.employees.create') }}" class="btn btn-merp">

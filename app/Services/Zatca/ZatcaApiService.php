@@ -42,13 +42,22 @@ class ZatcaApiService
 
             if (!$success) {
                 $message = $body['message'] ?? $body['error'] ?? $response->body();
+                if (is_array($message)) {
+                    $message = json_encode($message);
+                }
                 Log::warning('ZATCA compliance request failed', [
                     'status' => $response->status(),
                     'body' => $body,
                 ]);
+                $displayMessage = $message;
+                if (stripos($message, 'Invalid Request') !== false || stripos($message, 'invalid request') !== false) {
+                    $displayMessage = app()->getLocale() === 'ar'
+                        ? 'استجابة ZATCA: «طلب غير صالح». جرّب: 1) حدّث الصفحة (F5) وأدخل OTP مرة أخرى. 2) تأكد أن OTP صادر للجهاز نفسه (1-SME|2-SME|3-معرّفك) ولم ينتهِ. 3) أعد توليد CSR في الخطوة 2 مع معرّف جهاز المنصة ثم اطلب OTP جديداً من المنصة.'
+                        : 'ZATCA returned "Invalid Request". Try: 1) Refresh the page (F5), re-enter OTP. 2) Ensure OTP is for the same device (1-SME|2-SME|3-your-uuid) and not expired. 3) Regenerate CSR in Step 2 with the portal device UUID, then request a new OTP from the portal.';
+                }
                 return [
                     'success' => false,
-                    'message' => is_string($message) ? $message : json_encode($message),
+                    'message' => $displayMessage,
                 ];
             }
 

@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Modules;
 
 use App\Http\Controllers\Controller;
-use App\Models\HR\{Department, Position, Employee, Candidate, JobOffer, EmploymentContract, Attendance, Leave, Payroll, Mudad, Muqeem};
+use App\Models\CompanySite;
+use App\Models\HR\{Department, Position, Employee, Candidate, JobOffer, EmploymentContract, Attendance, Leave, Payroll, Mudad, Muqeem, HrRequest};
 use App\Models\User;
 use App\Services\HR\PayrollCalculatorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class HRController extends Controller
 {
@@ -831,6 +833,71 @@ class HRController extends Controller
     }
 
     /**
+     * Show single department
+     */
+    public function departmentShow(string $department)
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $department = Department::where('tenant_id', $tenant->id)
+            ->where('id', $department)
+            ->withCount('employees')
+            ->with(['manager.position', 'employees' => fn ($q) => $q->where('is_active', true)->with('position'), 'positions'])
+            ->firstOrFail();
+        return view('modules.hr.departments.show', compact('department'));
+    }
+
+    /**
+     * Show edit department form
+     */
+    public function departmentEdit(string $department)
+    {
+        $tenant = app('tenant');
+        $department = Department::where('tenant_id', $tenant->id)
+            ->where('id', $department)
+            ->with('manager')
+            ->firstOrFail();
+        $employees = Employee::where('tenant_id', $tenant->id)->where('is_active', true)->get();
+        $departments = Department::where('tenant_id', $tenant->id)->where('id', '!=', $department->id)->active()->get();
+        return view('modules.hr.departments.edit', compact('department', 'employees', 'departments'));
+    }
+
+    /**
+     * Update department
+     */
+    public function departmentUpdate(Request $request, string $department)
+    {
+        $tenant = app('tenant');
+        $department = Department::where('tenant_id', $tenant->id)->where('id', $department)->firstOrFail();
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'code' => [
+                'nullable',
+                'string',
+                function ($attribute, $value, $fail) use ($tenant, $department) {
+                    if ($value && Department::where('tenant_id', $tenant->id)->where('code', $value)->where('id', '!=', $department->id)->exists()) {
+                        $fail(app()->getLocale() === 'ar' ? 'الكود مستخدم بالفعل' : 'Code already exists');
+                    }
+                },
+            ],
+            'manager_id' => 'nullable|exists:hr_employees,id',
+            'description' => 'nullable|string',
+            'status' => 'required|in:active,inactive',
+        ]);
+
+        $department->name = $validated['name'];
+        $department->code = $validated['code'] ?? $department->code;
+        $department->manager_id = $validated['manager_id'] ?? null;
+        $department->description = $validated['description'] ?? null;
+        $department->is_active = $validated['status'] === 'active';
+        $department->save();
+
+        return redirect()->route('modules.hr.departments.show', $department->id)
+            ->with('success', app()->getLocale() === 'ar' ? 'تم تحديث القسم بنجاح' : 'Department updated successfully');
+    }
+
+    /**
      * Positions List
      */
     public function positions()
@@ -954,6 +1021,80 @@ class HRController extends Controller
 
         return redirect()->route('modules.hr.positions')
             ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة المنصب بنجاح' : 'Position added successfully');
+    }
+
+    /**
+     * Show single position
+     */
+    public function positionShow(string $position)
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $position = Position::where('tenant_id', $tenant->id)
+            ->where('id', $position)
+            ->with(['department', 'employees' => fn ($q) => $q->where('is_active', true)->with('department')])
+            ->withCount('employees')
+            ->firstOrFail();
+        return view('modules.hr.positions.show', compact('position'));
+    }
+
+    /**
+     * Show edit position form
+     */
+    public function positionEdit(string $position)
+    {
+        $tenant = app('tenant');
+        $position = Position::where('tenant_id', $tenant->id)->where('id', $position)->with('department')->firstOrFail();
+        $departments = Department::where('tenant_id', $tenant->id)->active()->get();
+        return view('modules.hr.positions.edit', compact('position', 'departments'));
+    }
+
+    /**
+     * Update position
+     */
+    public function positionUpdate(Request $request, string $position)
+    {
+        $tenant = app('tenant');
+        $position = Position::where('tenant_id', $tenant->id)->where('id', $position)->firstOrFail();
+
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'code' => [
+                'nullable',
+                'string',
+                function ($attribute, $value, $fail) use ($tenant, $position) {
+                    if ($value && Position::where('tenant_id', $tenant->id)->where('code', $value)->where('id', '!=', $position->id)->exists()) {
+                        $fail(app()->getLocale() === 'ar' ? 'الكود مستخدم بالفعل' : 'Code already exists');
+                    }
+                },
+            ],
+            'department_id' => 'nullable|exists:hr_departments,id',
+            'description' => 'nullable|string',
+            'min_salary' => 'nullable|numeric|min:0',
+            'max_salary' => [
+                'nullable',
+                'numeric',
+                'min:0',
+                function ($attribute, $value, $fail) use ($request) {
+                    if ($value && $request->min_salary && $value < $request->min_salary) {
+                        $fail(app()->getLocale() === 'ar' ? 'الحد الأقصى للراتب يجب أن يكون أكبر من أو يساوي الحد الأدنى' : 'Maximum salary must be greater than or equal to minimum salary');
+                    }
+                },
+            ],
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $position->title = $validated['title'];
+        $position->code = $validated['code'] ?? $position->code;
+        $position->department_id = $validated['department_id'] ?? null;
+        $position->description = $validated['description'] ?? null;
+        $position->min_salary = $validated['min_salary'] ?? null;
+        $position->max_salary = $validated['max_salary'] ?? null;
+        $position->is_active = $request->boolean('is_active');
+        $position->save();
+
+        return redirect()->route('modules.hr.positions.show', $position->id)
+            ->with('success', app()->getLocale() === 'ar' ? 'تم تحديث المنصب بنجاح' : 'Position updated successfully');
     }
 
     /**
@@ -1630,10 +1771,19 @@ class HRController extends Controller
         $tenant = app('tenant');
         $departments = Department::where('tenant_id', $tenant->id)
             ->active()
-            ->with(['employees.position'])
+            ->withCount('employees')
+            ->with([
+                'manager.position',
+                'employees' => fn ($q) => $q->where('is_active', true)->with(['position', 'department']),
+                'positions' => fn ($q) => $q->where('is_active', true),
+            ])
+            ->orderBy('name')
             ->get();
 
-        return view('modules.hr.organization-chart', compact('departments'));
+        $totalEmployees = Employee::where('tenant_id', $tenant->id)->where('is_active', true)->count();
+        $totalPositions = Position::where('tenant_id', $tenant->id)->where('is_active', true)->count();
+
+        return view('modules.hr.organization-chart', compact('departments', 'totalEmployees', 'totalPositions'));
     }
 
     /**
@@ -1676,7 +1826,7 @@ class HRController extends Controller
             ->orderBy('first_name')
             ->orderBy('last_name')
             ->get();
-        $positions = Position::where('tenant_id', $tenant->id)->get();
+        $positions = Position::where('tenant_id', $tenant->id)->with('department')->orderBy('title')->get();
 
         return view('modules.hr.contracts.create', compact('employees', 'positions'));
     }
@@ -1728,13 +1878,58 @@ class HRController extends Controller
         $validated['tenant_id'] = $tenant->id;
 
         if ($request->hasFile('contract_file')) {
-            $validated['contract_file'] = $request->file('contract_file')->store('contracts', 'public');
+            $validated['contract_file_path'] = $request->file('contract_file')->store('contracts', 'public');
         }
+
+        $validated['contract_type'] = $validated['type'] ?? 'permanent';
+        $validated['terms_conditions'] = $validated['terms'] ?? null;
+        $validated['housing_allowance'] = $validated['allowances'] ?? 0;
+        unset($validated['type'], $validated['terms'], $validated['allowances'], $validated['contract_file'], $validated['position_id']);
 
         EmploymentContract::create($validated);
 
         return redirect()->route('modules.hr.contracts')
             ->with('success', app()->getLocale() === 'ar' ? 'تم إضافة العقد بنجاح' : 'Contract added successfully');
+    }
+
+    /**
+     * Show single contract
+     */
+    public function contractShow(string $contract)
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $contract = EmploymentContract::where('tenant_id', $tenant->id)
+            ->where('id', $contract)
+            ->with(['employee.position', 'employee.department'])
+            ->firstOrFail();
+        return view('modules.hr.contracts.show', compact('contract'));
+    }
+
+    /**
+     * Download contract file
+     */
+    public function contractDownload(string $contract)
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $contract = EmploymentContract::where('tenant_id', $tenant->id)
+            ->where('id', $contract)
+            ->firstOrFail();
+
+        if (empty($contract->contract_file_path)) {
+            return redirect()->route('modules.hr.contracts')
+                ->with('error', app()->getLocale() === 'ar' ? 'لا يوجد ملف مرفق لهذا العقد' : 'No file attached to this contract');
+        }
+
+        $path = 'public/' . $contract->contract_file_path;
+        if (!Storage::exists($path)) {
+            return redirect()->route('modules.hr.contracts')
+                ->with('error', app()->getLocale() === 'ar' ? 'الملف غير موجود' : 'File not found');
+        }
+
+        $filename = 'contract-' . ($contract->contract_number ?? $contract->id) . '.' . pathinfo($contract->contract_file_path, PATHINFO_EXTENSION) ?: 'pdf';
+        return Storage::download($path, $filename);
     }
 
     /**
@@ -1840,7 +2035,16 @@ class HRController extends Controller
     public function leavesCreate()
     {
         $tenant = app('tenant');
-        $employees = Employee::where('tenant_id', $tenant->id)->active()->get();
+        // Show all active employees; exclude only terminated/resigned (same logic as contracts)
+        $employees = Employee::where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->where(function ($q) {
+                $q->whereNull('employment_status')
+                  ->orWhereNotIn('employment_status', ['مفصول', 'استقال', 'متقاعد']);
+            })
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get();
 
         return view('modules.hr.leaves.create', compact('employees'));
     }
@@ -1930,15 +2134,21 @@ class HRController extends Controller
             $tenant = app('tenant');
             $leave = Leave::where('tenant_id', $tenant->id)->findOrFail($id);
 
-            if ($leave->status !== 'pending') {
+            if (!in_array($leave->status, ['pending', 'قيد_المراجعة'], true)) {
                 return back()->with('error', app()->getLocale() === 'ar' 
                     ? 'لا يمكن الموافقة على هذا الطلب. يجب أن يكون في حالة "معلق"' 
                     : 'Cannot approve this request. It must be in "pending" status.');
             }
 
-            $leave->approve(auth()->user());
+            if (!$leave->approve(auth()->user())) {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'فشلت عملية الموافقة على الطلب.' 
+                    : 'Failed to approve the request.');
+            }
 
-            return back()->with('success', app()->getLocale() === 'ar' ? 'تم الموافقة على طلب الإجازة بنجاح' : 'Leave request approved successfully');
+            return redirect()->route('modules.hr.requests')
+                ->withHeaders(['Cache-Control' => 'no-store, no-cache, must-revalidate'])
+                ->with('success', app()->getLocale() === 'ar' ? 'تم الموافقة على طلب الإجازة بنجاح' : 'Leave request approved successfully');
         } catch (\Exception $e) {
             \Log::error('Error approving leave: ' . $e->getMessage());
             return back()->with('error', app()->getLocale() === 'ar' 
@@ -1957,7 +2167,7 @@ class HRController extends Controller
             $tenant = app('tenant');
             $leave = Leave::where('tenant_id', $tenant->id)->findOrFail($id);
 
-            if ($leave->status !== 'pending') {
+            if (!in_array($leave->status, ['pending', 'قيد_المراجعة'], true)) {
                 return back()->with('error', app()->getLocale() === 'ar' 
                     ? 'لا يمكن رفض هذا الطلب. يجب أن يكون في حالة "معلق"' 
                     : 'Cannot reject this request. It must be in "pending" status.');
@@ -1967,7 +2177,11 @@ class HRController extends Controller
                 'rejection_reason' => 'required|string|max:500',
             ]);
 
-            $leave->reject(auth()->user(), $validated['rejection_reason']);
+            if (!$leave->reject(auth()->user(), $validated['rejection_reason'])) {
+                return back()->with('error', app()->getLocale() === 'ar' 
+                    ? 'فشلت عملية رفض الطلب.' 
+                    : 'Failed to reject the request.');
+            }
 
             return back()->with('success', app()->getLocale() === 'ar' ? 'تم رفض طلب الإجازة' : 'Leave request rejected');
         } catch (\Exception $e) {
@@ -2068,10 +2282,16 @@ class HRController extends Controller
                     ->with('employee')
                     ->latest()
                     ->get();
+
+                $hrRequests = HrRequest::where('tenant_id', $tenant->id)
+                    ->where('employee_id', $employee->id)
+                    ->with('employee')
+                    ->latest()
+                    ->get();
             } else {
-                // مدير الموارد البشرية يرى جميع الطلبات المعلقة (طلبات الإجازات وطلبات مقيم)
+                // مدير الموارد البشرية يرى جميع الطلبات المعلقة (إجازات، مقيم، طلبات عامة من التطبيق)
                 $leaves = Leave::where('tenant_id', $tenant->id)
-                    ->where('status', 'pending')
+                    ->whereIn('status', ['pending', 'قيد_المراجعة'])
                     ->with('employee')
                     ->latest()
                     ->get();
@@ -2081,16 +2301,93 @@ class HRController extends Controller
                     ->with('employee')
                     ->latest()
                     ->get();
+
+                $hrRequests = HrRequest::where('tenant_id', $tenant->id)
+                    ->where('status', 'pending')
+                    ->with('employee')
+                    ->latest()
+                    ->get();
                 
                 $employee = null; // لا نعرض employee للمدير
             }
 
-            return view('modules.hr.requests.index', compact('leaves', 'muqeemRequests', 'employee', 'isHRManager'));
+            return view('modules.hr.requests.index', compact('leaves', 'muqeemRequests', 'hrRequests', 'employee', 'isHRManager'));
         } catch (\Exception $e) {
             \Log::error('Error loading requests: ' . $e->getMessage());
             return back()->with('error', app()->getLocale() === 'ar' 
                 ? 'حدث خطأ أثناء تحميل الصفحة. يرجى المحاولة مرة أخرى.' 
                 : 'An error occurred while loading the page. Please try again.');
+        }
+    }
+
+    /**
+     * Approve general HR request (from mobile app)
+     */
+    public function hrRequestApprove($id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $hrRequest = HrRequest::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            if (!in_array($hrRequest->status, ['pending', 'قيد_المراجعة'], true)) {
+                return back()->with('error', app()->getLocale() === 'ar'
+                    ? 'لا يمكن الموافقة على هذا الطلب. يجب أن يكون في حالة "معلق"'
+                    : 'Cannot approve this request. It must be in "pending" status.');
+            }
+
+            $hrRequest->status = 'approved';
+            $hrRequest->approved_by = auth()->id();
+            $hrRequest->approved_at = now();
+            $hrRequest->rejection_reason = null;
+        $hrRequest->save();
+
+        return redirect()->route('modules.hr.requests')
+            ->withHeaders(['Cache-Control' => 'no-store, no-cache, must-revalidate'])
+            ->with('success', app()->getLocale() === 'ar' ? 'تم الموافقة على الطلب بنجاح' : 'Request approved successfully');
+        } catch (\Exception $e) {
+            \Log::error('Error approving HR request: ' . $e->getMessage());
+            return back()->with('error', app()->getLocale() === 'ar'
+                ? 'حدث خطأ أثناء الموافقة على الطلب. يرجى المحاولة مرة أخرى.'
+                : 'An error occurred while approving the request. Please try again.');
+        }
+    }
+
+    /**
+     * Reject general HR request (from mobile app)
+     */
+    public function hrRequestReject(Request $request, $id)
+    {
+        try {
+            $this->checkEmployeeAccess();
+            $tenant = app('tenant');
+            $hrRequest = HrRequest::where('tenant_id', $tenant->id)->findOrFail($id);
+
+            if (!in_array($hrRequest->status, ['pending', 'قيد_المراجعة'], true)) {
+                return back()->with('error', app()->getLocale() === 'ar'
+                    ? 'لا يمكن رفض هذا الطلب. يجب أن يكون في حالة "معلق"'
+                    : 'Cannot reject this request. It must be in "pending" status.');
+            }
+
+            $validated = $request->validate([
+                'rejection_reason' => 'required|string|max:500',
+            ]);
+
+            $hrRequest->status = 'rejected';
+            $hrRequest->approved_by = auth()->id();
+            $hrRequest->approved_at = now();
+        $hrRequest->rejection_reason = $validated['rejection_reason'];
+        $hrRequest->save();
+
+        return redirect()->route('modules.hr.requests')
+            ->withHeaders(['Cache-Control' => 'no-store, no-cache, must-revalidate'])
+            ->with('success', app()->getLocale() === 'ar' ? 'تم رفض الطلب' : 'Request rejected');
+        } catch (\Exception $e) {
+            \Log::error('Error rejecting HR request: ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', app()->getLocale() === 'ar'
+                    ? 'حدث خطأ أثناء رفض الطلب. يرجى المحاولة مرة أخرى.'
+                    : 'An error occurred while rejecting the request. Please try again.');
         }
     }
 
@@ -2119,8 +2416,206 @@ class HRController extends Controller
      */
     public function settingsAttendance()
     {
+        $this->checkEmployeeAccess();
         $tenant = app('tenant');
-        return view('modules.hr.settings.attendance', compact('tenant'));
+        $attendanceSites = CompanySite::where('tenant_id', $tenant->id)->orderBy('is_active', 'desc')->orderBy('created_at')->get();
+        return view('modules.hr.settings.attendance', compact('tenant', 'attendanceSites'));
+    }
+
+    /**
+     * Save attendance site (location for mobile check-in/out).
+     * POST from attendance settings.
+     */
+    public function settingsAttendanceSiteStore(Request $request)
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+
+        $id = $request->input('id');
+        $latitude = $request->input('latitude');
+        $longitude = $request->input('longitude');
+        $googleMapsUrl = trim((string) $request->input('google_maps_url', ''));
+
+        $latitude = $latitude !== null && $latitude !== '' ? $latitude : null;
+        $longitude = $longitude !== null && $longitude !== '' ? $longitude : null;
+
+        // If no lat/lng but Google Maps URL provided, parse coordinates from URL
+        if ((!$latitude || !$longitude) && $googleMapsUrl !== '') {
+            $parsed = $this->parseGoogleMapsUrl($googleMapsUrl);
+            if ($parsed) {
+                $request->merge([
+                    'latitude' => $parsed['lat'],
+                    'longitude' => $parsed['lng'],
+                ]);
+            } else {
+                $isShort = $this->isShortMapsLink($googleMapsUrl);
+                return back()
+                    ->withInput()
+                    ->with('error', app()->getLocale() === 'ar'
+                        ? ($isShort
+                            ? 'لم نتمكن من استخراج الموقع من الرابط القصير (قد يكون الخادم غير قادر على فتح الرابط). جرّب استخدام رابط كامل من Google Maps: من الخريطة اختر الموقع → انقر بزر الماوس الأيمن → "ما هذا المكان؟" ثم انسخ الرابط من شريط العنوان، أو أنشئ رابطاً بصيغة: https://www.google.com/maps?q=خط_العرض,خط_الطول'
+                            : 'لم يتم العثور على إحداثيات في الرابط. استخدم رابطاً من Google Maps يحتوي على الموقع (مثال: https://www.google.com/maps?q=24.7136,46.6753) أو انسخ الرابط بعد النقر على الموقع في الخريطة.')
+                        : ($isShort
+                            ? 'Could not resolve the short link (server may be unable to reach it). Try a full Google Maps URL, or create one like: https://www.google.com/maps?q=latitude,longitude'
+                            : 'No coordinates found in the link. Use a Google Maps link that includes the location (e.g. https://www.google.com/maps?q=24.7136,46.6753).'));
+            }
+        }
+
+        $rules = [
+            'name' => 'required|string|max:255',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
+            'radius_meters' => 'required|integer|min:10|max:2000',
+            'is_active' => 'nullable|boolean',
+        ];
+        $data = $request->validate($rules, [], [
+            'name' => app()->getLocale() === 'ar' ? 'اسم الموقع' : 'Site name',
+            'latitude' => app()->getLocale() === 'ar' ? 'خط العرض' : 'Latitude',
+            'longitude' => app()->getLocale() === 'ar' ? 'خط الطول' : 'Longitude',
+            'radius_meters' => app()->getLocale() === 'ar' ? 'نصف القطر' : 'Radius',
+        ]);
+
+        if (abs((float) $data['latitude']) < 0.0001 && abs((float) $data['longitude']) < 0.0001) {
+            return back()->withInput()->with('error', app()->getLocale() === 'ar'
+                ? 'الإحداثيات غير صالحة (0,0). استخدم رابط Google Maps للموقع الفعلي أو أدخل خط العرض وخط الطول الصحيحين.'
+                : 'Invalid coordinates (0,0). Use a Google Maps link for the actual location or enter correct latitude and longitude.');
+        }
+
+        if ($id) {
+            $site = CompanySite::where('tenant_id', $tenant->id)->find($id);
+            if (!$site) {
+                return back()->with('error', app()->getLocale() === 'ar' ? 'الموقع غير موجود.' : 'Site not found.');
+            }
+        } else {
+            $site = new CompanySite();
+            $site->tenant_id = $tenant->id;
+        }
+
+        $site->name = $data['name'];
+        $site->latitude = $data['latitude'];
+        $site->longitude = $data['longitude'];
+        $site->radius_meters = $data['radius_meters'];
+        $site->is_active = $request->boolean('is_active');
+        $site->save();
+
+        return back()->with('success', app()->getLocale() === 'ar'
+            ? 'تم حفظ موقع تسجيل الحضور بنجاح.'
+            : 'Attendance site saved successfully.');
+    }
+
+    /**
+     * Parse latitude and longitude from a Google Maps URL.
+     * Supports full URLs (with q= or @lat,lng) and short links (maps.app.goo.gl, goo.gl/maps).
+     */
+    private function parseGoogleMapsUrl(string $url): ?array
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return null;
+        }
+
+        $coords = $this->extractCoordinatesFromUrl($url);
+        if ($coords) {
+            return $coords;
+        }
+
+        // Short link (e.g. https://maps.app.goo.gl/... or https://goo.gl/maps/...) – resolve redirect and parse final URL
+        if ($this->isShortMapsLink($url)) {
+            $finalUrl = $this->resolveMapsShortLink($url);
+            if ($finalUrl) {
+                return $this->extractCoordinatesFromUrl($finalUrl);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Extract lat/lng from a URL string (no redirect).
+     */
+    private function extractCoordinatesFromUrl(string $url): ?array
+    {
+        // ?q=24.7136,46.6753 or &q=...
+        if (preg_match('/[?&]q=([-\d.]+)[,%2C]+([-\d.]+)/i', $url, $m)) {
+            $lat = (float) $m[1];
+            $lng = (float) $m[2];
+            if ($lat >= -90 && $lat <= 90 && $lng >= -180 && $lng <= 180) {
+                return ['lat' => $lat, 'lng' => $lng];
+            }
+        }
+        // /@24.7136,46.6753,17z or place/.../@24.7136,46.6753
+        if (preg_match('/@(-?\d+\.?\d*)[,%2C]\s*(-?\d+\.?\d*)/', $url, $m)) {
+            $lat = (float) $m[1];
+            $lng = (float) $m[2];
+            if ($lat >= -90 && $lat <= 90 && $lng >= -180 && $lng <= 180) {
+                return ['lat' => $lat, 'lng' => $lng];
+            }
+        }
+        // query=24.7136,46.6753 or query=24.7136%2C46.6753
+        if (preg_match('/query=([-\d.]+)(?:%2C|,)([-\d.]+)/i', $url, $m)) {
+            $lat = (float) $m[1];
+            $lng = (float) $m[2];
+            if ($lat >= -90 && $lat <= 90 && $lng >= -180 && $lng <= 180) {
+                return ['lat' => $lat, 'lng' => $lng];
+            }
+        }
+        return null;
+    }
+
+    private function isShortMapsLink(string $url): bool
+    {
+        return (bool) preg_match('/^(https?:\/\/)?(maps\.app\.goo\.gl|goo\.gl\/maps)\//i', $url);
+    }
+
+    /**
+     * Resolve short maps link by following redirects and return the final URL (cURL GET with full browser headers).
+     */
+    private function resolveMapsShortLink(string $url): ?string
+    {
+        $ch = curl_init($url);
+        if ($ch === false) {
+            return null;
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 8,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_ENCODING => '',
+            CURLOPT_HTTPHEADER => [
+                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language: ar,en-US;q=0.9,en;q=0.8',
+            ],
+        ]);
+        curl_exec($ch);
+        $effectiveUrl = curl_getinfo($ch, CURLINFO_HTTP_CODE) ? curl_getinfo($ch, CURLINFO_EFFECTIVE_URL) : null;
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($effectiveUrl && $httpCode >= 200 && $httpCode < 400) {
+            return $effectiveUrl;
+        }
+
+        return null;
+    }
+
+    /**
+     * Toggle attendance site active state.
+     */
+    public function settingsAttendanceSiteToggle($id)
+    {
+        $this->checkEmployeeAccess();
+        $tenant = app('tenant');
+        $site = CompanySite::where('tenant_id', $tenant->id)->findOrFail($id);
+        $site->is_active = !$site->is_active;
+        $site->save();
+        return back()->with('success', app()->getLocale() === 'ar'
+            ? ($site->is_active ? 'تم تفعيل الموقع.' : 'تم إلغاء تفعيل الموقع.')
+            : ($site->is_active ? 'Site activated.' : 'Site deactivated.'));
     }
 
     /**

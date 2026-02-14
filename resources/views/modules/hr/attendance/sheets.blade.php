@@ -4,9 +4,9 @@
 
 @section('content')
 <div class="container-fluid py-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: #1e3a5f; font-weight: 800;">
-            <i class="bi bi-file-earmark-spreadsheet me-2"></i>
+    <div class="page-header-merp">
+        <h2 class="page-title-merp">
+            <i class="bi bi-file-earmark-spreadsheet {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
             {{ app()->getLocale() === 'ar' ? 'دفاتر الحضور' : 'Attendance Sheets' }}
         </h2>
         <button class="btn btn-merp">
@@ -48,14 +48,14 @@
     {{-- Attendance Sheet --}}
     <div class="card-merp-modern">
         <div class="table-responsive">
-            <table class="table table-bordered">
-                <thead style="background: linear-gradient(135deg, rgba(23, 162, 184, 0.1) 0%, rgba(37, 99, 235, 0.1) 100%);">
+            <table class="table table-merp-modern table-bordered">
+                <thead>
                     <tr>
-                        <th style="font-weight: 800; color: #1e3a5f;">{{ app()->getLocale() === 'ar' ? 'الموظف' : 'Employee' }}</th>
+                        <th>{{ app()->getLocale() === 'ar' ? 'الموظف' : 'Employee' }}</th>
                         @for($d = 1; $d <= \Carbon\Carbon::create($year, $month, 1)->daysInMonth; $d++)
-                        <th class="text-center" style="font-weight: 700; font-size: 0.85rem;">{{ $d }}</th>
+                        <th class="text-center" style="font-size: 0.85rem;">{{ $d }}</th>
                         @endfor
-                        <th style="font-weight: 800; color: #1e3a5f;">{{ app()->getLocale() === 'ar' ? 'الإجمالي' : 'Total' }}</th>
+                        <th>{{ app()->getLocale() === 'ar' ? 'الإجمالي' : 'Total' }}</th>
                     </tr>
                 </thead>
                 <tbody>

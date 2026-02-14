@@ -12,9 +12,9 @@
         </div>
     @endif
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: #1e3a5f; font-weight: 800;">
-            <i class="bi bi-file-earmark-text me-2"></i>
+    <div class="page-header-merp">
+        <h2 class="page-title-merp">
+            <i class="bi bi-file-earmark-text {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
             {{ app()->getLocale() === 'ar' ? 'عقود التوظيف' : 'Employment Contracts' }}
         </h2>
         <a href="{{ route('modules.hr.contracts.create') }}" class="btn btn-merp">
@@ -84,13 +84,19 @@
                 </div>
 
                 <div class="d-flex gap-2">
-                    <button class="btn btn-merp-outline btn-sm flex-grow-1">
-                        <i class="bi bi-eye me-1"></i>
+                    <a href="{{ route('modules.hr.contracts.show', $contract->id) }}" class="btn btn-merp-outline btn-sm flex-grow-1">
+                        <i class="bi bi-eye {{ app()->getLocale() === 'ar' ? 'ms-1' : 'me-1' }}"></i>
                         {{ app()->getLocale() === 'ar' ? 'عرض' : 'View' }}
-                    </button>
-                    <button class="btn btn-merp-outline btn-sm">
+                    </a>
+                    @if($contract->contract_file_path)
+                    <a href="{{ route('modules.hr.contracts.download', $contract->id) }}" class="btn btn-merp-outline btn-sm" title="{{ app()->getLocale() === 'ar' ? 'تحميل العقد' : 'Download Contract' }}">
                         <i class="bi bi-download"></i>
-                    </button>
+                    </a>
+                    @else
+                    <span class="btn btn-merp-outline btn-sm disabled" title="{{ app()->getLocale() === 'ar' ? 'لا يوجد ملف مرفق' : 'No file attached' }}">
+                        <i class="bi bi-download"></i>
+                    </span>
+                    @endif
                 </div>
             </div>
         </div>

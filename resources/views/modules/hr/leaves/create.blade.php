@@ -31,7 +31,7 @@
                         <option value="">{{ app()->getLocale() === 'ar' ? 'اختر الموظف' : 'Select Employee' }}</option>
                         @foreach($employees ?? [] as $employee)
                         <option value="{{ $employee->id }}" {{ old('employee_id') == $employee->id ? 'selected' : '' }}>
-                            {{ $employee->full_name ?? ($employee->first_name . ' ' . $employee->last_name) }} - {{ $employee->employee_number }}
+                            {{ $employee->full_name ?? ($employee->first_name . ' ' . $employee->last_name) }}{{ $employee->employee_number ? ' - ' . $employee->employee_number : '' }}
                         </option>
                         @endforeach
                     </select>

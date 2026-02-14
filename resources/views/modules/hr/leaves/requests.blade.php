@@ -4,9 +4,9 @@
 
 @section('content')
 <div class="container-fluid py-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: #1e3a5f; font-weight: 800;">
-            <i class="bi bi-calendar-event me-2"></i>
+    <div class="page-header-merp">
+        <h2 class="page-title-merp">
+            <i class="bi bi-calendar-event {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
             {{ app()->getLocale() === 'ar' ? 'طلبات الإجازة' : 'Leave Requests' }}
         </h2>
         <a href="{{ route('modules.hr.leaves.create') }}" class="btn btn-merp">

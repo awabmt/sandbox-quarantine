@@ -66,6 +66,17 @@ return [
     | المسار: Sandbox (امتثال) → Production (إنتاج) → إصدار فواتير معتمدة
     | المراجع: https://sandbox.zatca.gov.sa/IntegrationSandbox
     */
+    /*
+    |--------------------------------------------------------------------------
+    | HR Mobile App - Attendance Geofencing
+    |--------------------------------------------------------------------------
+    | Tenant settings may include attendance_locations: [{ latitude, longitude, radius_meters }]
+    | If empty, check-in/check-out are allowed from any location.
+    */
+    'attendance' => [
+        'geofence_enabled' => env('HR_ATTENDANCE_GEOFENCE_ENABLED', false),
+    ],
+
     'zatca' => [
         'enabled' => env('ZATCA_ENABLED', false),
         'environment' => env('ZATCA_ENVIRONMENT', 'sandbox'), // sandbox | production

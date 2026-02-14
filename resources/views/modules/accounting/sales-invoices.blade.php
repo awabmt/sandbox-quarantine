@@ -3,72 +3,68 @@
 @section('title', app()->getLocale() === 'ar' ? 'فواتير المبيعات' : 'Sales Invoices')
 
 @section('content')
-<div class="row g-4">
-    <!-- Header -->
-    <div class="col-12">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <div>
-                <h2 class="mb-1" style="font-weight: 800; color: #1e3a5f;">
-                    <i class="bi bi-receipt {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}" style="color: #00A89C;"></i>
-                    {{ app()->getLocale() === 'ar' ? 'فواتير المبيعات' : 'Sales Invoices' }}
-                </h2>
-                <p class="text-muted mb-0">{{ app()->getLocale() === 'ar' ? 'إدارة فواتير المبيعات وإنشاء القيود المحاسبية التلقائية' : 'Manage sales invoices and auto-generate journal entries' }}</p>
-            </div>
-            <a href="{{ route('accounting.sales-invoice.create') }}" class="btn btn-primary" style="background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%); border: none; border-radius: 12px; padding: 12px 24px; font-weight: 700; box-shadow: 0 4px 15px rgba(0, 168, 156, 0.3);">
-                <i class="bi bi-plus-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
-                {{ app()->getLocale() === 'ar' ? 'فاتورة جديدة' : 'New Invoice' }}
-            </a>
-        </div>
+<div class="container-fluid py-4">
+    {{-- Page Header --}}
+    <div class="page-header-merp">
+        <h2 class="page-title-merp">
+            <i class="bi bi-receipt {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+            {{ app()->getLocale() === 'ar' ? 'فواتير المبيعات' : 'Sales Invoices' }}
+        </h2>
+        <a href="{{ route('accounting.sales-invoice.create') }}" class="btn btn-merp">
+            <i class="bi bi-plus-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+            {{ app()->getLocale() === 'ar' ? 'فاتورة جديدة' : 'New Invoice' }}
+        </a>
     </div>
 
-    <!-- Filters -->
-    <div class="col-12">
-        <div class="card" style="border-radius: 16px; border: 1px solid rgba(30, 58, 95, 0.08);">
-            <div class="card-body">
-                <form action="{{ route('accounting.sales-invoices') }}" method="GET" class="row g-3">
-                    <div class="col-md-3">
-                        <label class="form-label">{{ app()->getLocale() === 'ar' ? 'البحث' : 'Search' }}</label>
-                        <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="{{ app()->getLocale() === 'ar' ? 'رقم الفاتورة أو اسم العميل' : 'Invoice number or customer name' }}">
-                    </div>
-                    <div class="col-md-2">
-                        <label class="form-label">{{ app()->getLocale() === 'ar' ? 'الحالة' : 'Status' }}</label>
-                        <select name="status" class="form-select">
-                            <option value="">{{ app()->getLocale() === 'ar' ? 'الكل' : 'All' }}</option>
-                            <option value="مسودة" {{ request('status') === 'مسودة' ? 'selected' : '' }}>{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</option>
-                            <option value="صادرة" {{ request('status') === 'صادرة' ? 'selected' : '' }}>{{ app()->getLocale() === 'ar' ? 'صادرة' : 'Issued' }}</option>
-                            <option value="ملغاة" {{ request('status') === 'ملغاة' ? 'selected' : '' }}>{{ app()->getLocale() === 'ar' ? 'ملغاة' : 'Cancelled' }}</option>
-                        </select>
-                    </div>
-                    <div class="col-md-2">
-                        <label class="form-label">{{ app()->getLocale() === 'ar' ? 'من تاريخ' : 'From Date' }}</label>
-                        <input type="date" name="from_date" class="form-control" value="{{ request('from_date') }}">
-                    </div>
-                    <div class="col-md-2">
-                        <label class="form-label">{{ app()->getLocale() === 'ar' ? 'إلى تاريخ' : 'To Date' }}</label>
-                        <input type="date" name="to_date" class="form-control" value="{{ request('to_date') }}">
-                    </div>
-                    <div class="col-md-3 d-flex align-items-end gap-2">
-                        <button type="submit" class="btn btn-primary">
-                            <i class="bi bi-search"></i>
-                            {{ app()->getLocale() === 'ar' ? 'بحث' : 'Search' }}
-                        </button>
-                        <a href="{{ route('accounting.sales-invoices') }}" class="btn btn-secondary">
-                            <i class="bi bi-x-circle"></i>
-                            {{ app()->getLocale() === 'ar' ? 'مسح' : 'Clear' }}
-                        </a>
-                    </div>
-                </form>
+    {{-- Filters --}}
+    <div class="card-merp-modern mb-4">
+        <form action="{{ route('accounting.sales-invoices') }}" method="GET" class="row g-3">
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">
+                    <i class="bi bi-search {{ app()->getLocale() === 'ar' ? 'ms-1' : 'me-1' }}" style="color: #17a2b8;"></i>
+                    {{ app()->getLocale() === 'ar' ? 'البحث' : 'Search' }}
+                </label>
+                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="{{ app()->getLocale() === 'ar' ? 'رقم الفاتورة أو اسم العميل' : 'Invoice number or customer name' }}">
             </div>
-        </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold">
+                    <i class="bi bi-toggle-on {{ app()->getLocale() === 'ar' ? 'ms-1' : 'me-1' }}" style="color: #17a2b8;"></i>
+                    {{ app()->getLocale() === 'ar' ? 'الحالة' : 'Status' }}
+                </label>
+                <select name="status" class="form-select">
+                    <option value="">{{ app()->getLocale() === 'ar' ? 'الكل' : 'All' }}</option>
+                    <option value="مسودة" {{ request('status') === 'مسودة' ? 'selected' : '' }}>{{ app()->getLocale() === 'ar' ? 'مسودة' : 'Draft' }}</option>
+                    <option value="صادرة" {{ request('status') === 'صادرة' ? 'selected' : '' }}>{{ app()->getLocale() === 'ar' ? 'صادرة' : 'Issued' }}</option>
+                    <option value="ملغاة" {{ request('status') === 'ملغاة' ? 'selected' : '' }}>{{ app()->getLocale() === 'ar' ? 'ملغاة' : 'Cancelled' }}</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold">{{ app()->getLocale() === 'ar' ? 'من تاريخ' : 'From Date' }}</label>
+                <input type="date" name="from_date" class="form-control" value="{{ request('from_date') }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold">{{ app()->getLocale() === 'ar' ? 'إلى تاريخ' : 'To Date' }}</label>
+                <input type="date" name="to_date" class="form-control" value="{{ request('to_date') }}">
+            </div>
+            <div class="col-md-3 d-flex align-items-end gap-2">
+                <button type="submit" class="btn btn-merp">
+                    <i class="bi bi-funnel-fill {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
+                    {{ app()->getLocale() === 'ar' ? 'بحث' : 'Search' }}
+                </button>
+                <a href="{{ route('accounting.sales-invoices') }}" class="btn btn-merp-outline">
+                    <i class="bi bi-x-circle {{ app()->getLocale() === 'ar' ? 'ms-1' : 'me-1' }}"></i>
+                    {{ app()->getLocale() === 'ar' ? 'مسح' : 'Clear' }}
+                </a>
+            </div>
+        </form>
     </div>
 
-    <!-- Invoices Table -->
-    <div class="col-12">
-        <div class="accounting-table">
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead>
-                        <tr>
+    {{-- Table --}}
+    <div class="card-merp-modern">
+        <div class="table-responsive">
+            <table class="table table-merp-modern table-hover mb-0">
+                <thead>
+                    <tr>
                             <th>{{ app()->getLocale() === 'ar' ? 'رقم الفاتورة' : 'Invoice #' }}</th>
                             <th>{{ app()->getLocale() === 'ar' ? 'التاريخ' : 'Date' }}</th>
                             <th>{{ app()->getLocale() === 'ar' ? 'العميل' : 'Customer' }}</th>
@@ -112,15 +108,15 @@
                                 @endif
                             </td>
                             <td class="text-center">
-                                <div class="btn-group">
-                                    <a href="{{ route('accounting.sales-invoice.show', $invoice->id) }}" class="btn btn-sm" style="background: linear-gradient(135deg, rgba(0, 168, 156, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%); color: #00A89C; border: none; border-radius: 8px; padding: 6px 12px;">
+                                <div class="d-flex gap-2 justify-content-center">
+                                    <a href="{{ route('accounting.sales-invoice.show', $invoice->id) }}" class="btn btn-merp-outline btn-sm" title="{{ app()->getLocale() === 'ar' ? 'عرض' : 'View' }}">
                                         <i class="bi bi-eye"></i>
                                     </a>
                                     @if(in_array($invoice->status, ['مسودة', 'draft']))
                                     <form action="{{ route('accounting.sales-invoice.delete', $invoice->id) }}" method="POST" class="d-inline" onsubmit="return confirm('{{ app()->getLocale() === 'ar' ? 'هل أنت متأكد من حذف هذه الفاتورة؟' : 'Are you sure you want to delete this invoice?' }}')">
                                         @csrf
                                         @method('DELETE')
-                                        <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius: 8px; padding: 6px 12px;">
+                                        <button type="submit" class="btn btn-merp-outline btn-sm text-danger" title="{{ app()->getLocale() === 'ar' ? 'حذف' : 'Delete' }}">
                                             <i class="bi bi-trash"></i>
                                         </button>
                                     </form>
@@ -131,12 +127,10 @@
                         @empty
                         <tr>
                             <td colspan="8" class="text-center py-5">
-                                <div style="width: 80px; height: 80px; border-radius: 20px; background: linear-gradient(135deg, rgba(0, 168, 156, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%); display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; color: #00A89C; font-size: 2.5rem;">
-                                    <i class="bi bi-receipt"></i>
-                                </div>
-                                <h5 style="color: #1e3a5f; font-weight: 800;">{{ app()->getLocale() === 'ar' ? 'لا توجد فواتير' : 'No Invoices' }}</h5>
+                                <i class="bi bi-inbox" style="font-size: 4rem; color: #94a3b8;"></i>
+                                <h5 class="mt-3" style="color: #1e3a5f; font-weight: 800;">{{ app()->getLocale() === 'ar' ? 'لا توجد فواتير' : 'No Invoices' }}</h5>
                                 <p class="text-muted mb-3">{{ app()->getLocale() === 'ar' ? 'ابدأ بإنشاء فاتورة جديدة' : 'Start by creating a new invoice' }}</p>
-                                <a href="{{ route('accounting.sales-invoice.create') }}" class="btn btn-primary" style="background: linear-gradient(135deg, #00A89C 0%, #3B82F6 100%); border: none; border-radius: 12px;">
+                                <a href="{{ route('accounting.sales-invoice.create') }}" class="btn btn-merp">
                                     <i class="bi bi-plus-circle {{ app()->getLocale() === 'ar' ? 'ms-2' : 'me-2' }}"></i>
                                     {{ app()->getLocale() === 'ar' ? 'إنشاء فاتورة' : 'Create Invoice' }}
                                 </a>
@@ -147,12 +141,11 @@
                 </table>
             </div>
             
-            @if($invoices->hasPages())
-            <div class="card-footer bg-transparent border-0 py-3">
-                {{ $invoices->withQueryString()->links() }}
-            </div>
-            @endif
+        @if($invoices->hasPages())
+        <div class="d-flex justify-content-center mt-4">
+            {{ $invoices->withQueryString()->links() }}
         </div>
+        @endif
     </div>
 </div>
 @endsection

@@ -407,6 +407,36 @@
             background: #F5F5F5;
         }
 
+        /* كروت الموارد البشرية - تمييز واضح عن الخلفية */
+        .hr-content .card-merp-modern {
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(23, 162, 184, 0.06);
+            border: 1px solid rgba(0, 168, 156, 0.15);
+            transition: all 300ms ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .hr-content .card-merp-modern::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            {{ app()->getLocale() === 'ar' ? 'right' : 'left' }}: 0;
+            width: 4px;
+            height: 100%;
+            background: linear-gradient(180deg, #00A89C 0%, #3B82F6 100%);
+            border-radius: 12px 0 0 12px;
+        }
+        [dir="ltr"] .hr-content .card-merp-modern::before {
+            border-radius: 0 12px 12px 0;
+        }
+        .hr-content .card-merp-modern:hover {
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1), 0 4px 12px rgba(23, 162, 184, 0.12);
+            transform: translateY(-2px);
+            border-color: rgba(0, 168, 156, 0.25);
+        }
+
         .hr-topbar {
             background: white;
             padding: 16px 24px;
@@ -552,21 +582,7 @@
             font-weight: 600;
         }
 
-        /* Card Styles - مطابقة مع الوثيقة */
-        .card-merp-modern {
-            background: white;
-            border-radius: 4px;
-            padding: 24px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            border: 1px solid #DEE2E6;
-            transition: all 300ms ease-in-out;
-        }
-
-        .card-merp-modern:hover {
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            transform: translateY(-2px);
-        }
-
+        /* Card styles from merp-modern.css (platform identity) */
         .card-merp-gradient {
             background: linear-gradient(135deg, #26C6DA 0%, #1E88E5 100%);
             color: white;

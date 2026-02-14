@@ -43,22 +43,37 @@ class ZatcaCsrGenerator
             return ['success' => false, 'message' => $msg];
         }
 
-        $dn = $this->buildDistinguishedName(
-            $commonName,
-            $organization,
-            $organizationUnit,
-            $serialNumber,
-            $vatNumber,
-            $invoiceType,
-            $address
-        );
+        $rawCommonName = $commonName;
+        $rawSerialNumber = $serialNumber;
+        $organization = $this->sanitizeDnValue($organization);
+        $organizationUnit = $this->sanitizeDnValue($organizationUnit);
+        $address = $address !== null && $address !== '' ? $this->sanitizeDnValue($address) : null;
 
-        // Try without config first to avoid BIO "no such file" from config/RANDFILE
         $csrOptions = ['digest_alg' => 'sha256'];
-        $csr = @openssl_csr_new($dn, $key, $csrOptions);
-        if ($csr === false) {
+        $csr = false;
+
+        foreach (['pipe', 'hyphen'] as $attempt) {
+            $commonName = $attempt === 'pipe'
+                ? $this->sanitizeDnValueDeviceIdentity($rawCommonName)
+                : $this->sanitizeDnValue($rawCommonName);
+            $serialNumber = $attempt === 'pipe'
+                ? $this->sanitizeDnValueDeviceIdentity($rawSerialNumber)
+                : $this->sanitizeDnValue($rawSerialNumber);
+
+            $dn = $this->buildDistinguishedName(
+                $commonName,
+                $organization,
+                $organizationUnit,
+                $serialNumber,
+                $vatNumber,
+                $invoiceType,
+                $address
+            );
+            $csr = @openssl_csr_new($dn, $key, $csrOptions);
+            if ($csr !== false) {
+                break;
+            }
             while (openssl_error_string() !== false) {
-                // Clear
             }
             $dnMinimal = $this->buildDistinguishedNameMinimal(
                 $commonName,
@@ -68,9 +83,11 @@ class ZatcaCsrGenerator
                 $address
             );
             $csr = @openssl_csr_new($dnMinimal, $key, $csrOptions);
-        }
-        if ($csr === false) {
-            // Last resort: with config path only if file exists (may still hit RANDFILE on Windows)
+            if ($csr !== false) {
+                break;
+            }
+            while (openssl_error_string() !== false) {
+            }
             $configPath = $this->getOpenSslConfigPath();
             if ($configPath !== null && is_file($configPath)) {
                 $resolved = realpath($configPath);
@@ -82,7 +99,11 @@ class ZatcaCsrGenerator
                     }
                 }
             }
+            if ($csr !== false) {
+                break;
+            }
         }
+
         if ($csr === false) {
             $err = openssl_error_string();
             $msg = 'Failed to generate CSR: ' . ($err ?: 'Unknown OpenSSL error');
@@ -211,6 +232,28 @@ class ZatcaCsrGenerator
             }
         }
         return null;
+    }
+
+    /**
+     * تنظيف قيمة حقل DN لتجنب خطأ OpenSSL: error:0680007C asn1 encoding routines::illegal characters
+     */
+    protected function sanitizeDnValue(string $value): string
+    {
+        $value = str_replace(['|', "\r", "\n", "\0"], ['-', ' ', ' ', ''], $value);
+        $value = preg_replace('/[\x00-\x1F\x7F]/u', '', $value) ?? $value;
+        return trim(mb_substr($value, 0, 255));
+    }
+
+    /**
+     * تهريب الحرف | في هوية الجهاز (CN/serialNumber) لـ OpenSSL مع الاحتفاظ بتنسيق المنصة 1-SME|2-SME|3-uuid
+     */
+    protected function sanitizeDnValueDeviceIdentity(string $value): string
+    {
+        $value = str_replace(["\r", "\n", "\0"], [' ', ' ', ''], $value);
+        $value = preg_replace('/[\x00-\x1F\x7F]/u', '', $value) ?? $value;
+        $value = str_replace('\\', '\\\\', $value);
+        $value = str_replace('|', '\\|', $value);
+        return trim(mb_substr($value, 0, 255));
     }
 
     /**

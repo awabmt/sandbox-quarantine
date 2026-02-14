@@ -84,6 +84,20 @@ class Handler extends ExceptionHandler
             return back()->withInput()->with('error', $msg);
         }
 
+        // معالجة انتهاء صلاحية الصفحة (419 CSRF - Invalid Request)
+        if ($exception instanceof \Illuminate\Session\TokenMismatchException) {
+            $msg = app()->getLocale() === 'ar'
+                ? 'انتهت صلاحية الصفحة. يرجى تحديث الصفحة (F5) ثم إدخال رمز OTP مرة أخرى.'
+                : 'Page expired. Please refresh the page (F5) then enter the OTP code again.';
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 419);
+            }
+            // إعادة التوجيه لصفحة الإعدادات إذا كان الطلب من ZATCA، وإلا الصفحة السابقة
+            $isZatcaPost = $request->is('settings/zatca/*');
+            $target = $isZatcaPost ? route('settings.zatca') : $request->headers->get('referer', '/');
+            return redirect()->to($target)->with('error', $msg);
+        }
+
         // معالجة أخطاء التحقق (Validation)
         if ($exception instanceof \Illuminate\Validation\ValidationException) {
             if ($request->expectsJson() || $request->ajax()) {
